@@ -12,6 +12,18 @@ the notes there are this file's section for that version.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Un document qui ne charge pas laissait la barre de zoom active et aucun geste.** Chez un hôte, sept plans de lots
+  sur quatorze répondaient 404 (adresses publiées par leur éditeur sans fichier) : la visionneuse finissait sur
+  « Impossible d'afficher ce document. » sous des boutons de zoom, de rotation et de vignettes qui n'avaient rien sur
+  quoi agir. L'échec retire désormais ces outils, dit la cause quand le serveur l'a dite (404 ou 410 : « Ce document
+  n'est plus disponible à cette adresse. ») et propose « Réessayer », qui relance vraiment le chargement. Une
+  dépendance refusée (empreinte de pdf.js) ferme aussi les outils mais sans bouton : un nouvel essai serait refusé de
+  même. Aucun changement du contrat de l'hôte. Restent quatre appels de `loadError`, tous dans
+  `server/page-visionneuse.js` : la dépendance refusée, l'image en erreur (sans statut, donc phrase générale), le délai
+  dépassé et l'échec de pdf.js.
+
 ## [0.1.186] — 2026-11-18
 
 ### Fixed

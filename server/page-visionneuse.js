@@ -214,6 +214,14 @@ ${LEGAL_CSS}
   @keyframes lsweep{0%{left:-36%}100%{left:100%}}
   .lpct{font-size:11px;color:#6e695f;letter-spacing:.04em;text-transform:uppercase;font-weight:600}
   .lerr{color:#c0392b;font-size:13px}
+  /* UN DOCUMENT QUI NE CHARGE PAS (28/11/2026) : la barre de zoom restait active au-dessus d'une phrase rouge — des
+     boutons qui n'avaient rien à zoomer. L'échec (body[data-echec], posé par loadError) retire ce qui agit sur le
+     document ; « Réessayer » le rend en relançant le chargement. */
+  body[data-echec] .zoom,body[data-echec] #rotL,body[data-echec] #rotR,body[data-echec] #vignBtn,body[data-echec] #fitBtn,body[data-echec] #pillPrev,body[data-echec] #pillNext,body[data-echec] #navPrev,body[data-echec] #navNext{display:none!important}
+  .lretry{margin-top:-6px;padding:7px 16px;border:1px solid #15130f33;border-radius:999px;background:transparent;color:#15130f;font:600 12.5px/1 inherit;cursor:pointer}
+  .lretry:hover{background:#15130f0d}
+  #load.ldark .lretry{border-color:#ffffff40;color:#fff}
+  #load.ldark .lretry:hover{background:#ffffff14}
   /* Filigrane discret (libère la barre du bas) — masqué sur mobile (chevauche le FAB/teaser, sans valeur). */
   .brand{position:fixed;right:13px;bottom:10px;font-size:10px;color:#fff;opacity:.42;pointer-events:none;letter-spacing:.02em;z-index:3}
   @media (max-width:820px){ .brand{display:none} }
@@ -856,7 +864,33 @@ ${LEGAL_CSS}
     } else {
       try{ wireShare(); }catch(e){}
     }
-    function loadError(m){ var l=document.getElementById('lpct'); if(l){ l.textContent=m; l.className='lerr'; } var b=document.getElementById('lbar'); if(b)b.style.display='none'; }
+    // LA CAUSE, QUAND LE SERVEUR L'A DITE. Un 404 (ou 410) n'est pas une panne passagère : le fichier n'est plus à cette
+    // adresse — vu le 28/11/2026 sur sept plans de lots publiés par leur éditeur sans fichier derrière. pdf.js le dit par
+    // status (ResponseException, v4 et après) ou par le nom de l'erreur (MissingPDFException, avant) ; une image ne dit
+    // rien (onerror sans statut), et l'on garde alors la phrase générale plutôt que de deviner.
+    function causeDeLEchec(e){
+      if(e&&(e.status===404||e.status===410||e.missing===true||e.name==='MissingPDFException')) return "Ce document n'est plus disponible à cette adresse.";
+      return "Impossible d'afficher ce document.";
+    }
+    // opts.reessayer === false : un échec qu'un nouvel essai ne changerait pas (dépendance refusée) — pas de bouton.
+    function loadError(m,opts){
+      var l=document.getElementById('lpct'); if(l){ l.textContent=m; l.className='lerr'; } var b=document.getElementById('lbar'); if(b)b.style.display='none';
+      document.body.setAttribute('data-echec','');
+      // « Réessayer » : un seul bouton, quel que soit le nombre d'échecs — il relance le chargement entier (render).
+      if(l&&!(opts&&opts.reessayer===false)&&!document.getElementById('lretry')){
+        var r=document.createElement('button'); r.type='button'; r.id='lretry'; r.className='lretry'; r.textContent='Réessayer';
+        r.addEventListener('click',reprendreLeChargement);
+        l.parentNode.insertBefore(r,l.nextSibling);
+      }
+    }
+    function reprendreLeChargement(){
+      document.body.removeAttribute('data-echec');
+      var r=document.getElementById('lretry'); if(r&&r.parentNode) r.parentNode.removeChild(r);
+      var l=document.getElementById('lpct'); if(l){ l.textContent='Chargement…'; l.className='lpct'; }
+      var b=document.getElementById('lbar'); if(b){ b.style.display=''; b.classList.add('idle'); }
+      var f=document.getElementById('lbarFill'); if(f) f.style.width='';
+      render();
+    }
     function hideLoader(){ var l=document.getElementById('load'); if(l&&!l.classList.contains('hide')){ l.classList.add('hide'); setTimeout(function(){ if(l.parentNode) l.parentNode.removeChild(l); },450); } }
     // (Ici vivait « if(!window.pdfjsLib) return » — sentinelle de l'époque où pdf.js entrait par
     // une balise AVANT ce script. La bibliothèque s'importe désormais dans le boot lui-même : la
@@ -1072,7 +1106,8 @@ ${LEGAL_CSS}
     function refuserWorker(){
       window.__workerRefuse=1;
       if(IS_IMG){ start(); return; }
-      loadError("Document non affiche : une dependance n a pas pu etre verifiee.");
+      // Pas de « Réessayer » : la bibliothèque refusée le serait encore, et relancer appellerait un pdf.js absent.
+      loadError("Document non affiche : une dependance n a pas pu etre verifiee.",{reessayer:false});
     }
     // La bibliothèque vient de NOTRE origine, en module ES : l'import qui échoue est un échec de
     // NOTRE serveur — même refus fermé qu'avant (l'image, elle, n'a pas besoin du worker).
@@ -1159,7 +1194,7 @@ ${LEGAL_CSS}
         var allerDepart=function(){ if(CFG.page>1&&numPages>1) restaurerPage(Math.min(CFG.page,numPages)); };
         pdf.getPage(1).then(function(p){ var vp=p.getViewport({scale:1}); firstAspect=vp.height/vp.width; poserAjustement(); build(); allerDepart(); try{if(window.PlayerBot)window.PlayerBot.init(VIEWER);}catch(e){} })
           .catch(function(){ build(); allerDepart(); try{if(window.PlayerBot)window.PlayerBot.init(VIEWER);}catch(e){} });
-      }).catch(function(){ loadError("Impossible d'afficher ce document."); });
+      }).catch(function(e){ if(genDoc!==docGen)return; loadError(causeDeLEchec(e)); });
     }
     // ── FENETRE VIRTUELLE ────────────────────────────────────────────────────────────────────
     //
