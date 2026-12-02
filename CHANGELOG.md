@@ -12,6 +12,16 @@ the notes there are this file's section for that version.
 
 ## [Unreleased]
 
+### Added
+
+- **L'hôte lit les lectures de tout un dossier en une question (`host-sessions-batch`).** Au secret de l'hôte,
+  `docshare.sessions` accepte `docIds` (50 au plus) et rend `byDoc`, un tableau de sessions par document — la même
+  borne que pour un document (liens sans auteur et attestés, dans la requête), le même tri et le même plafond de 500 par
+  document. Chez un hôte, un dossier de 54 pièces posait 54 questions servies à la file, la dernière au-delà de son
+  délai ; il en pose une, lue en deux requêtes. Une liste au-delà du plafond de lecture répond 413 plutôt qu'une liste
+  tronquée ; un identifiant portant `"` `,` `(` `)` ou `\` est refusé, jamais nettoyé. Clé de débit à part
+  (`hsessionsg:`, 120 par heure). Additif : le contrat ne change pas.
+
 ## [0.1.187] — 2026-11-29
 
 ### Fixed

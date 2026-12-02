@@ -817,6 +817,9 @@ async function handlerMesure(req, res) {
           // Sans cette capacité, un hôte enverrait son jeton à une page qui ne l'écoute pas, et
           // attendrait une réponse qui ne viendra jamais — il doit pouvoir le savoir AVANT.
           "present-attach",
+          // `host-sessions-batch` : au secret de l'hôte, `docshare.sessions` accepte `docIds` (50 au plus) et rend
+          // `byDoc` — les sessions des liens attestés de tout un dossier en une question, au lieu d'une par pièce.
+          "host-sessions-batch",
         ],
         // ⚠️ POUR QUELLES ORIGINES cette instance accepte d'être encadrée. Un booléen ne
         // suffisait pas : un hôte a besoin de voir que SON domaine manque, pas seulement que

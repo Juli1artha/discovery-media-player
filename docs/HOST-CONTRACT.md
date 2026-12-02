@@ -41,7 +41,7 @@ need.
   "contract": 1,
   "version": "<the running version>",
   "runtime": { "node": "<what this instance runs on>", "nodeRequired": ">=22.13.0" },
-  "capabilities": ["docshare", "presentations", "embed-denied", "host-fetch", "brand-reference", "host-auth", "host-share", "host-mail", "retention", "link-protection", "start-page", "fit", "reading-layout", "host-chrome", "reading-contact", "reading-search", "reading-outline", "reading-live-panel", "present-attach"],
+  "capabilities": ["docshare", "presentations", "embed-denied", "host-fetch", "brand-reference", "host-auth", "host-share", "host-mail", "retention", "link-protection", "start-page", "fit", "reading-layout", "host-chrome", "reading-contact", "reading-search", "reading-outline", "reading-live-panel", "present-attach", "host-sessions-batch"],
   "frameAncestors": ["'self'", "https://*.vercel.app", "https://app.example.com"],
   "separateIssuer": true,
   "internalStrict": true,
@@ -487,6 +487,27 @@ whose `attested_recipient_email` belongs to the client being shown, on your serv
 check that the person asking may see that client. Without `0001`, the call answers `409` and names the
 file — never an empty list, which would read as *"your client read nothing"*. Rate-limited per
 calling address, separately from creation.
+
+#### A whole folder in one question (`host-sessions-batch`)
+
+A host that shows a folder of fifty documents used to ask fifty times. With the capability
+`host-sessions-batch`, the same call takes `docIds` — a list of up to **50** document ids — instead
+of `docId`, and answers `{ ok: true, byDoc: { "<docId>": [sessions…] }, scope: "host" }`:
+
+- the **same boundary**, enforced in the query: only the sessions of links with no author and an
+  attested address. Every exclusion listed above holds for each document;
+- the **same result per document**: newest first, at most 500 sessions, `[]` when the document has no
+  attested link. Every id you asked for has its key;
+- two database reads for the whole folder, whatever its size. If a folder holds more than the reading
+  ceiling (ten pages of 500 links or sessions), the call answers **`413`** rather than a truncated
+  list — ask for fewer documents at a time;
+- an id holding `"` `,` `(` `)` or `\` is **refused** (`400`), never cleaned: cleaning it would read
+  another document under its key. An empty list, a non-list, an empty id or more than 50 ids: `400`;
+- its **own rate limit** (`hsessionsg:`, 120 an hour per calling address), apart from the single
+  read: the limiter counts calls, not documents.
+
+Without the capability, an older player ignores `docIds` and answers `400` (`docId requis`): test
+the capability, and fall back to one call per document when it is absent.
 
 ## The visitor wall (`plugins.visitors`): what the player counts, and what your plugin must do
 

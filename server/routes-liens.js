@@ -112,6 +112,31 @@ async function traiter(req, res, body, slug) {
             // le JWT d'un membre, et le `docId` se partage entre clients : un membre verrait, dans
             // tout écran qui lit des sessions, les clients attestés de ses collègues. Lu par le
             // secret, le tri par client se fait sur le serveur de l'hôte, avant tout affichage.
+            // LA MÊME LECTURE, POUR TOUT UN DOSSIER (`host-sessions-batch`) : `docIds` au lieu de `docId`,
+            // `{ byDoc: { [docId]: sessions } }` en retour. Un hôte qui affiche cinquante pièces posait
+            // cinquante questions ; il en pose une. Même borne (liens sans auteur ET attestés), même 409.
+            //
+            // ⚠️ SA PROPRE CLÉ DE DÉBIT, ET UN PLAFOND DE DOCUMENTS. `limits.allow` compte des appels, pas
+            // des documents : sous la clé `hsessions:`, un secret fuité lirait cinquante fois plus vite.
+            // `hsessionsg:` à 120 par heure, cinquante documents au plus : 6 000 documents par heure au
+            // pire — mais chaque appel légitime en économise des dizaines sous l'autre clé.
+            if (body.action === "docshare.sessions" && body.docIds !== undefined) {
+              const { DOCS_PAR_LECTURE_GROUPEE, listHostSessionsForDocs } = require("./shares");
+              if (!Array.isArray(body.docIds)) return jd(400, { ok: false, error: "docIds : une liste est attendue" });
+              const docIds = body.docIds.map((d) => (typeof d === "string" ? d.trim() : ""));
+              if (!docIds.length || docIds.some((d) => !d)) return jd(400, { ok: false, error: "docIds : des identifiants non vides sont attendus" });
+              if (docIds.length > DOCS_PAR_LECTURE_GROUPEE) return jd(400, { ok: false, error: `docIds : ${DOCS_PAR_LECTURE_GROUPEE} documents au plus par demande` });
+              // ⚠️ REFUSÉ, PAS NETTOYÉ. Ces identifiants partent dans un `in.(…)` : un guillemet, une
+              // virgule ou une parenthèse changerait la liste. Les retirer ferait lire UN AUTRE document
+              // que celui demandé, sous sa clé — on refuse plutôt.
+              if (docIds.some((d) => /[",()\\]/.test(d))) return jd(400, { ok: false, error: "docIds : caractère refusé" });
+              const ipG = adresseAppelant(req) || "hote";
+              if (!(await PLAYER.limits.allow(`hsessionsg:${ipG}`, 120, 3600))) return jd(429, { ok: false, error: "rate" });
+              if (!(await require("./schema").attendue("destinataireAtteste"))) {
+                return jd(409, { ok: false, error: "migration", message: "Destinataire attesté indisponible : appliquez supabase/migrations/0001-destinataire-atteste.sql." });
+              }
+              return jd(200, { ok: true, byDoc: await listHostSessionsForDocs(docIds), scope: "host" });
+            }
             if (body.action === "docshare.sessions") {
               const docId = String(body.docId || "").trim();
               if (!docId) return jd(400, { ok: false, error: "docId requis" });

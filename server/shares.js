@@ -764,6 +764,90 @@ async function sessionsDesLiensAttestes(id, champsLien) {
   return sessionsAvecLeurLien(sessions, lus, null);
 }
 
+/** Au plus tant de documents dans une lecture groupée de l'hôte (`docshare.sessions` avec `docIds`). */
+const DOCS_PAR_LECTURE_GROUPEE = 50;
+/** Lignes par page d'une lecture groupée — la même borne que la lecture d'un document. */
+const PAGE_GROUPEE = 500;
+/** Pages pleines au plus, par requête : au-delà, on refuse plutôt que de rendre une liste tronquée. */
+const PAGES_MAX_GROUPEE = 10;
+/** Liens nommés au plus dans un `slug=in.(…)` — l'adresse de la requête doit rester courte. */
+const SLUGS_PAR_REQUETE = 100;
+
+/**
+ * Toutes les lignes d'une lecture, page après page, par CURSEUR sur `cle` (`cle=gt.<dernière>`, ordre croissant).
+ *
+ * ⚠️ PAR CURSEUR, JAMAIS PAR DÉCALAGE — la règle du dépôt (docs/API.md, `ci.yml`) : un curseur reste juste si
+ * des lignes s'écrivent pendant la lecture, un décalage en saute ou en double.
+ *
+ * ⚠️ LA FIN EST UNE PAGE VIDE, PAS UNE PAGE COURTE. Comparer la longueur reçue à NOTRE borne suppose qu'elle est la
+ * seule : `db-max-rows` de PostgREST (1000 chez Supabase, moins chez un hôte qui l'a baissé) coupe en amont, et une
+ * page courte se lirait « c'est tout » là où il en restait. On paie une lecture vide de plus ; on ne perd rien.
+ *
+ * ⚠️ ET SI LE PLAFOND TOMBE D'ABORD, ON REFUSE (413, publique) plutôt que de rendre une liste qui se lirait « votre
+ * client n'a rien lu » sur un document de la fin.
+ */
+async function toutesLesPages(chemin, cle) {
+  const sortie = [];
+  let apres = null;
+  for (let page = 0; page <= PAGES_MAX_GROUPEE; page += 1) {
+    const curseur = apres === null ? "" : `&${cle}=gt.${enc(apres)}`;
+    const lot = await PLAYER.db.request(`${chemin}${curseur}&order=${cle}.asc&limit=${PAGE_GROUPEE}`);
+    const lignes = Array.isArray(lot) ? lot : [];
+    if (!lignes.length) return sortie;
+    if (page === PAGES_MAX_GROUPEE) break;
+    sortie.push(...lignes);
+    apres = String(lignes[lignes.length - 1][cle]);
+  }
+  throw Object.assign(new Error("Trop de lectures pour une seule demande : demandez moins de documents à la fois."),
+    { statusCode: 413, publique: true });
+}
+
+/** `"a","b"` pour un `in.(…)` — chaque valeur a déjà été refusée si elle portait `"` `,` `(` `)` ou `\`. */
+const enListeIn = (valeurs) => valeurs.map((v) => `"${v}"`).join(",");
+
+/**
+ * LA LECTURE DE L'HÔTE, POUR PLUSIEURS DOCUMENTS EN UNE QUESTION — `{ [docId]: sessions }`.
+ *
+ * Un hôte qui affiche un dossier de cinquante pièces posait cinquante fois `docshare.sessions`.
+ * Chez un hôte, le 02/12/2026 : cinquante-quatre appels d'un coup pour un seul écran, servis à la
+ * file, le dernier au-delà de son délai. Ici, deux lectures en base pour tout le dossier (les liens
+ * attestés des documents, puis leurs sessions), quel que soit le nombre de pièces.
+ *
+ * ⚠️ LA MÊME BORNE QUE POUR UN DOCUMENT, ET DANS LA REQUÊTE : liens SANS auteur ET attestés
+ * (`sessionsDesLiensAttestes`). Les sessions se lisent par les liens retenus, jamais par le document
+ * — une plaquette lue par mille prospects anonymes ne repousse rien hors de la fenêtre.
+ *
+ * ⚠️ ET LE MÊME RÉSULTAT, DOCUMENT PAR DOCUMENT : les sessions d'un document sont triées de la plus
+ * récente à la plus ancienne et bornées à 500, comme `listSessionsForDoc(…, { hoteAtteste: true })`.
+ * Un document sans lien attesté vaut `[]`. Chaque document demandé a sa clé dans la réponse.
+ */
+async function listHostSessionsForDocs(docIds) {
+  const champsLien = await champsDuLien(",doc_id");
+  if (!champsLien.includes("attested_recipient_email")) {
+    throw Object.assign(new Error("Destinataire attesté indisponible : appliquez la migration 0001-destinataire-atteste.sql."),
+      { statusCode: 409, publique: true });
+  }
+  const ids = [...new Set(docIds)];
+  const parDoc = new Map(ids.map((d) => [d, { liens: [], sessions: [] }]));
+  if (ids.length) {
+    const liens = await toutesLesPages(
+      `commercial_doc_shares?doc_id=in.(${enc(enListeIn(ids))})&created_by=is.null&attested_recipient_email=not.is.null&select=${champsLien}`, "slug");
+    for (const lien of liens) parDoc.get(lien.doc_id)?.liens.push(lien);
+    const slugs = liens.map((l) => String(l.slug).replace(/[",()\\]/g, ""));
+    for (let i = 0; i < slugs.length; i += SLUGS_PAR_REQUETE) {
+      const lot = slugs.slice(i, i + SLUGS_PAR_REQUETE);
+      const sessions = await toutesLesPages(
+        `commercial_doc_sessions?doc_id=in.(${enc(enListeIn(ids))})&slug=in.(${enc(enListeIn(lot))})&select=${SELECT_SESSION}`, "session_id");
+      for (const s of sessions) parDoc.get(s.doc_id)?.sessions.push(s);
+    }
+  }
+  return Object.fromEntries(ids.map((d) => {
+    const { liens, sessions } = parDoc.get(d);
+    const recentes = sessions.sort((a, b) => String(b.last_at || "").localeCompare(String(a.last_at || ""))).slice(0, 500);
+    return [d, recentes.length ? sessionsAvecLeurLien(recentes, liens, null) : []];
+  }));
+}
+
 /** Chaque session, projetée, avec ce que son lien dit d'elle — bornée à `owner` s'il est donné. */
 function sessionsAvecLeurLien(sessions, shares, owner) {
   const liste = Array.isArray(shares) ? shares : [];
@@ -1186,4 +1270,4 @@ async function internalStatsForDoc(docId) {
 }
 
 module.exports = {
-  cleIdempotence, init, createShare, createReshare, sendReshareEmail, getShareBySlug, resoudreLien, setShareProtection, logView, upsertSession, listSharesForDoc, listSessionsForDoc, listSessionsForRecipient, racineDuLien, curseurDe, curseurLu, sessionServie, CHAMPS_SERVIS, CHAMPS_RETENUS, revokeShare, setShareAuth, overview, upsertInternalSession, internalStatsForDoc };
+  cleIdempotence, init, createShare, createReshare, sendReshareEmail, getShareBySlug, resoudreLien, setShareProtection, logView, upsertSession, listSharesForDoc, listSessionsForDoc, listHostSessionsForDocs, DOCS_PAR_LECTURE_GROUPEE, listSessionsForRecipient, racineDuLien, curseurDe, curseurLu, sessionServie, CHAMPS_SERVIS, CHAMPS_RETENUS, revokeShare, setShareAuth, overview, upsertInternalSession, internalStatsForDoc };
