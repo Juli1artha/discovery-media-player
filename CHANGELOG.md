@@ -12,6 +12,8 @@ the notes there are this file's section for that version.
 
 ## [Unreleased]
 
+## [0.1.188] — 2026-12-03
+
 ### Added
 
 - **L'hôte lit les lectures de tout un dossier en une question (`host-sessions-batch`).** Au secret de l'hôte,
@@ -8164,7 +8166,8 @@ its own.
 - `branding.forKey` dropped the `name` it promised — the fallback shown when a logo fails to
   load. It now reaches the page as the image's alternative text.
 
-[Unreleased]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.187...HEAD
+[Unreleased]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.188...HEAD
+[0.1.188]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.187...v0.1.188
 [0.1.187]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.186...v0.1.187
 [0.1.186]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.185...v0.1.186
 [0.1.185]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.184...v0.1.185
