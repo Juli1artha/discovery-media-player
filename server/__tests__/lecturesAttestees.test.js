@@ -38,6 +38,7 @@ const SECRET = "un-secret-de-serveur-suffisamment-long-0123456789";
 let liens = [];
 let sessions = [];
 let colonneAbsente = false;
+let plafondBase = null;      // `db-max-rows` d'un hôte : coupe toute lecture en amont de notre `limit`
 let limiteRefusee = null;      // préfixe de clé de limite que l'hôte refuse, ou null
 let demandes = [];
 let clesDeLimite = [];
@@ -56,6 +57,7 @@ function filtrer(lignes, cle, expr) {
   if (op === "not" && reste === "is.null") return lignes.filter((l) => l[cle] != null);
   if (op === "in") return lignes.filter((l) => listeIn(reste.slice(1, -1)).includes(l[cle]));
   if (op === "gte") return lignes.filter((l) => String(l[cle]) >= valeur(reste));
+  if (op === "gt") return lignes.filter((l) => String(l[cle]) > valeur(reste));
   // Un filtre que la fausse base ne sait pas appliquer est une faute du banc : on la dit.
   throw new Error(`filtre non simulé : ${cle}=${expr}`);
 }
@@ -75,9 +77,15 @@ function lire(chemin) {
   let lignes = table === "commercial_doc_shares" ? liens.slice()
     : table === "commercial_doc_sessions" ? sessions.slice() : [];
   for (const [k, v] of params) lignes = filtrer(lignes, k, v);
-  if (table === "commercial_doc_sessions") lignes.sort((a, b) => b.last_at.localeCompare(a.last_at));
+  // L'ordre demandé, comme PostgREST : la lecture groupée pagine par curseur croissant (`order=slug.asc`), et une base
+  // factice qui l'ignorerait rendrait des pages qui se chevauchent. Sans `order` croissant, l'ordre d'avant.
+  const ordre = (params.find(([k]) => k === "order") || [])[1] || "";
+  const croissant = /^([a-z_]+)\.asc$/.exec(valeur(ordre));
+  if (croissant) lignes.sort((a, b) => String(a[croissant[1]]).localeCompare(String(b[croissant[1]])));
+  else if (table === "commercial_doc_sessions") lignes.sort((a, b) => b.last_at.localeCompare(a.last_at));
   const limite = params.find(([k]) => k === "limit");
   if (limite) lignes = lignes.slice(0, Number(limite[1]));
+  if (plafondBase !== null) lignes = lignes.slice(0, plafondBase);
   // La projection, pour qu'une colonne non demandée ne puisse pas « sortir » par la fausse base.
   if (select === "*") return lignes;
   const champs = valeur(select).split(",");
@@ -336,5 +344,130 @@ describe("ce qui ne change pas pour les membres", () => {
     expect(r.statut).toBe(200);
     expect(r.corps.scope).toBe("mine");
     expect(ids(r.corps)).toEqual(["s-membre"]);
+  });
+});
+
+describe("l'hôte lit tout un dossier en une question (`docIds`, host-sessions-batch)", () => {
+  const groupe = (docIds, opts = { secret: SECRET }) => appeler({ action: "docshare.sessions", docIds }, opts);
+
+  it("rend, document par document, exactement ce que la lecture d'un document rend", async () => {
+    const r = await groupe(["programme-42", "programme-99"]);
+    expect(r.statut).toBe(200);
+    expect(r.corps.scope).toBe("host");
+    const seul42 = await appeler({ action: "docshare.sessions", docId: "programme-42" }, { secret: SECRET });
+    const seul99 = await appeler({ action: "docshare.sessions", docId: "programme-99" }, { secret: SECRET });
+    expect(r.corps.byDoc["programme-42"]).toEqual(seul42.corps.sessions);
+    expect(r.corps.byDoc["programme-99"]).toEqual(seul99.corps.sessions);
+    expect(r.corps.byDoc["programme-42"].map((s) => s.session_id).sort()).toEqual(["s-att-1", "s-att-2"]);
+  });
+
+  it("⚠️ la même borne : ni anonyme, ni membre, ni repartage, ni adresse d'un prospect", async () => {
+    const r = await groupe(["programme-42", "programme-99"]);
+    const tous = Object.values(r.corps.byDoc).flat().map((s) => s.session_id);
+    for (const id of ["s-anon", "s-membre", "s-membre-att", "s-enfant"]) expect(tous).not.toContain(id);
+    const texte = JSON.stringify(r.corps);
+    for (const a of ["dana@prospect.fr", "paul@ailleurs.fr", "zoe@client.fr"]) expect(texte).not.toContain(a);
+  });
+
+  it("chaque document demandé a sa clé — [] s'il n'a aucun lien attesté — et les doublons n'en font qu'une", async () => {
+    const r = await groupe(["programme-42", "inconnu", "programme-42"]);
+    expect(Object.keys(r.corps.byDoc).sort()).toEqual(["inconnu", "programme-42"]);
+    expect(r.corps.byDoc.inconnu).toEqual([]);
+  });
+
+  it("deux lectures en base pour tout le dossier (et leur page vide), pas deux par document", async () => {
+    await groupe(["programme-42", "programme-99"]);
+    // (La sonde de la colonne attestée lit aussi `commercial_doc_shares` : on compte les lectures du dossier.)
+    // Une page, puis la page vide qui dit la fin — par lecture, quel que soit le nombre de documents.
+    const duDossier = demandes.filter((d) => d.includes("doc_id=in."));
+    expect(duDossier.filter((d) => d.startsWith("commercial_doc_shares"))).toHaveLength(2);
+    expect(duDossier.filter((d) => d.startsWith("commercial_doc_sessions"))).toHaveLength(2);
+    expect(demandes.some((d) => d.includes("doc_id=eq.")), "aucune lecture document par document").toBe(false);
+  });
+
+  it("⚠️ n'est pas tronquée par les lectures anonymes, ni par 500 liens d'un autre document", async () => {
+    liens = [lien("Atteste-1", { atteste: "claire@client.fr" }), lien("Anonyme", {})];
+    for (let i = 0; i < 520; i += 1) liens.push(lien(`Z-${String(i).padStart(3, "0")}`, { doc: "programme-99", atteste: `v${i}@client.fr` }));
+    sessions = [session("s-claire", "Atteste-1", { at: "2026-01-01T00:00:00.000Z" })];
+    for (let i = 0; i < 600; i += 1) sessions.push(session(`s-anon-${i}`, "Anonyme", { at: `2026-10-10T10:00:00.${String(i).padStart(3, "0")}Z` }));
+    const r = await groupe(["programme-99", "programme-42"]);
+    expect(r.corps.byDoc["programme-42"].map((s) => s.session_id)).toEqual(["s-claire"]);
+  });
+
+  it("⚠️ au-delà du plafond de lecture : 413, jamais une liste tronquée", async () => {
+    liens = [];
+    for (let i = 0; i < 5001; i += 1) liens.push(lien(`L-${String(i).padStart(4, "0")}`, { atteste: `v${i}@client.fr` }));
+    sessions = [];
+    const r = await groupe(["programme-42"]);
+    expect(r.statut).toBe(413);
+    expect(r.corps.byDoc).toBeUndefined();
+  });
+
+  it("⚠️ une page COURTE n'est pas la fin : un db-max-rows plus bas que notre borne ne tronque rien", async () => {
+    // La base coupe à 200 lignes, comme un hôte qui a baissé `db-max-rows` : chaque page revient courte.
+    liens = [];
+    for (let i = 0; i < 450; i += 1) liens.push(lien(`L-${String(i).padStart(3, "0")}`, { atteste: `v${i}@client.fr` }));
+    sessions = [session("s-fin", "L-449")];
+    plafondBase = 200;
+    try {
+      const r = await groupe(["programme-42"]);
+      expect(r.statut).toBe(200);
+      expect(r.corps.byDoc["programme-42"].map((s) => s.session_id)).toEqual(["s-fin"]);
+    } finally { plafondBase = null; }
+  });
+
+  it("garde, par document, les 500 sessions les plus récentes — comme la lecture d'un document", async () => {
+    liens = [lien("Atteste-1", { atteste: "claire@client.fr" })];
+    sessions = [];
+    for (let i = 0; i < 600; i += 1) sessions.push(session(`s-${String(i).padStart(3, "0")}`, "Atteste-1", { at: `2026-10-10T10:00:00.${String(i).padStart(3, "0")}Z` }));
+    const r = await groupe(["programme-42"]);
+    const seul = await appeler({ action: "docshare.sessions", docId: "programme-42" }, { secret: SECRET });
+    expect(r.corps.byDoc["programme-42"]).toHaveLength(500);
+    expect(r.corps.byDoc["programme-42"]).toEqual(seul.corps.sessions);
+  });
+
+  it.each([
+    ["pas une liste", "programme-42"],
+    ["une liste vide", []],
+    ["un identifiant vide", ["programme-42", " "]],
+    ["un identifiant qui n'est pas une chaîne", ["programme-42", 42]],
+    ["51 documents", Array.from({ length: 51 }, (_, i) => `d-${i}`)],
+    ["⚠️ un guillemet (refusé, pas nettoyé)", ['programme-42"']],
+    ["⚠️ une virgule", ["programme-42,programme-99"]],
+    ["⚠️ une parenthèse", ["programme-42)"]],
+  ])("400 sur %s — sans lire la base", async (_nom, docIds) => {
+    const r = await groupe(docIds);
+    expect(r.statut).toBe(400);
+    expect(demandes).toEqual([]);
+  });
+
+  it("⚠️ sans la migration 0001 : 409 qui nomme le fichier, jamais un byDoc vide", async () => {
+    colonneAbsente = true;
+    const r = await groupe(["programme-42"]);
+    expect(r.statut).toBe(409);
+    expect(r.corps.message).toContain("0001-destinataire-atteste.sql");
+    expect(r.corps.byDoc).toBeUndefined();
+  });
+
+  it("sa propre clé de débit, refusée avant toute lecture", async () => {
+    await groupe(["programme-42"]);
+    expect(clesDeLimite.some((c) => c.startsWith("hsessionsg:"))).toBe(true);
+    expect(clesDeLimite.some((c) => c.startsWith("hsessions:"))).toBe(false);
+    limiteRefusee = "hsessionsg:";
+    const r = await groupe(["programme-42"]);
+    expect(r.statut).toBe(429);
+    expect(demandes.some((d) => d.startsWith("commercial_doc_"))).toBe(false);
+  });
+
+  it("un mauvais secret ne l'ouvre pas", async () => {
+    const r = await groupe(["programme-42"], { secret: "pas-le-bon" });
+    expect(r.statut).toBe(401);
+  });
+
+  it("la carte d'identité l'annonce", async () => {
+    player.init(contexte());
+    const res = { statusCode: 0, headers: {}, body: "", setHeader(k, v) { this.headers[k.toLowerCase()] = v; }, end(b) { this.body = String(b == null ? "" : b); } };
+    await player.handler({ method: "GET", headers: {}, socket: { remoteAddress: "203.0.113.5" }, query: { contract: "1" }, url: "/api/doc?contract=1" }, res);
+    expect(JSON.parse(res.body).capabilities).toContain("host-sessions-batch");
   });
 });
