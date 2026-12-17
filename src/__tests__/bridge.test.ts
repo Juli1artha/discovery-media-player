@@ -349,3 +349,25 @@ describe("bridge — host-action et page (player → hôte, #596)", () => {
     expect(parsePlayerMessage(toWire({ type: "page", page: 21, total: 21 }))).toEqual({ type: "page", page: 21, total: 21 });
   });
 });
+
+describe("les documents voisins (`siblings` / `sibling`)", () => {
+  it("aller et retour sur le fil", () => {
+    for (const direction of ["prev", "next"] as const) {
+      expect(parsePlayerMessage(toWire({ type: "sibling", direction }))).toEqual({ type: "sibling", direction });
+    }
+    expect(parseHostMessage(toWire({ type: "chrome", siblings: ["prev", "next"] }))).toEqual({ type: "chrome", siblings: ["prev", "next"] });
+    expect(parseHostMessage(toWire({ type: "chrome", siblings: [] }))).toEqual({ type: "chrome", siblings: [] });
+  });
+  it("une direction inconnue, répétée ou absente fait tomber le message entier", () => {
+    for (const siblings of [["up"], ["next", "next"], "next", ["prev", "next", "prev"], [1]]) {
+      expect(parseHostMessage({ type: "3dd-doc-chrome", subtitle: "x", siblings })).toBeNull();
+    }
+    for (const direction of [undefined, "up", 1, ["next"], "constructor"]) {
+      expect(parsePlayerMessage({ type: "3dd-doc-sibling", direction })).toBeNull();
+    }
+  });
+  it("chaque sens ne lit que les siens", () => {
+    expect(parseHostMessage(toWire({ type: "sibling", direction: "next" }))).toBeNull();
+    expect(parsePlayerMessage(toWire({ type: "chrome", siblings: ["next"] }))).toBeNull();
+  });
+});

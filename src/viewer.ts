@@ -82,6 +82,13 @@ export interface FitInput {
    * Ignoré en mode « une seule page », qui a sa propre borne.
    */
   ajustement?: Ajustement;
+  /**
+   * Largeur maximale de la page AU ZOOM 1, en ajustement `largeur` : au-delà, une page portrait étirée ne montre plus
+   * qu'une bande d'elle-même. Absente : aucune. Le zoom la dépasse, comme il dépasse la page entière.
+   */
+  largeurMax?: number;
+  /** Respiration au-dessus et au-dessous de la page. Absente : celle de toujours (`BREATHING`). */
+  respiration?: number;
 }
 
 /** Ce qu'une page remplit à l'ouverture : la largeur du cadre, ou le cadre entier. */
@@ -89,6 +96,17 @@ export type Ajustement = "largeur" | "page";
 
 /** Respiration conservée sous et au-dessus de la page en mode « une seule page ». */
 const BREATHING = 28;
+
+/** Largeur de lecture : au-delà, une notice portrait s'élargit sans qu'on en lise davantage. */
+export const LARGEUR_DE_LECTURE = 1100;
+
+/**
+ * Faut-il plafonner la largeur à l'ouverture ? Seulement quand c'est `auto` qui a choisi la largeur : un hôte qui
+ * demande `fit=width` et un lecteur qui clique « Largeur » veulent la largeur, toute la largeur.
+ */
+export function plafondDeLecture(demande: unknown, ajustement: Ajustement): number | undefined {
+  return demande === "auto" && ajustement === "largeur" ? LARGEUR_DE_LECTURE : undefined;
+}
 
 /**
  * Largeur à donner à une page.
@@ -101,15 +119,19 @@ const BREATHING = 28;
 export function fitWidth(input: FitInput): number {
   const zoom = input.zoom ?? 1;
   const width = Math.max(MIN_PAGE_WIDTH, input.containerWidth || 900) * zoom;
+  const respiration = input.respiration ?? BREATHING;
   if (!input.onePage) {
-    if (input.ajustement !== "page") return width;
+    if (input.ajustement !== "page") {
+      const max = input.largeurMax;
+      return max && max > 0 ? Math.min(width, Math.max(MIN_PAGE_WIDTH, max) * zoom) : width;
+    }
     // ⚠️ LA HAUTEUR BORNE LA LARGEUR DE BASE, PAS LA LARGEUR ZOOMÉE — c'est toute la différence avec
     // le mode « une seule page » ci-dessous, qui borne après le zoom : là, zoomer n'agrandit rien et
     // le cadre ne défile plus. Un plan de lot ouvert pour en lire les cotes ne pourrait plus l'être.
     // Ici « 100 % » veut dire « la page entière », et 200 % la double, défilable.
     const base = Math.max(MIN_PAGE_WIDTH, input.containerWidth || 900);
     const aspect = aspectApresRotation(input.aspect, input.rotation);
-    const available = (input.containerHeight || 600) - BREATHING - (input.overlap || 0) - (input.reserve || 0);
+    const available = (input.containerHeight || 600) - respiration - (input.overlap || 0) - (input.reserve || 0);
     const maxByHeight = available / aspect;
     // Même seuil d'abandon que plus bas, pour la même raison : un cadre presque fermé donnerait un
     // timbre-poste. Et jamais sous la largeur lisible.
@@ -118,7 +140,7 @@ export function fitWidth(input: FitInput): number {
   }
 
   const aspect = aspectApresRotation(input.aspect, input.rotation);
-  const available = (input.containerHeight || 600) - BREATHING - (input.overlap || 0) - (input.reserve || 0);
+  const available = (input.containerHeight || 600) - respiration - (input.overlap || 0) - (input.reserve || 0);
   const maxByHeight = available / aspect;
   // Sous ce seuil la contrainte de hauteur produirait une page minuscule (panneau presque
   // plein écran) : on préfère une page trop haute qu'un timbre-poste illisible.

@@ -540,3 +540,69 @@ describe("⚠️ 13/11 — Terminer une présentation confiée par l'hôte", () 
     expect(recus).toContainEqual({ type: "3dd-doc-present-ended", slug: "srv123" });
   });
 });
+
+describe("⚠️ 17/12 — au bout du document, l'hôte ouvre le voisin qu'il a déclaré", () => {
+  const voisins = () => recus.filter((m) => m && m.type === "3dd-doc-sibling").map((m) => m.direction);
+  const bouton = (id) => document.getElementById(id);
+
+  it("sans `siblings`, les flèches s'arrêtent aux deux bouts, comme avant", async () => {
+    const V = await monter({ query: { gabarit: "lecture" }, total: 3 });
+    expect(bouton("navPrev").disabled).toBe(true);
+    V.showPage(3);
+    expect(bouton("navNext").disabled).toBe(true);
+    document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await vider();
+    expect(voisins()).toEqual([]);
+  });
+
+  it("à la dernière page, la flèche reste active, change de nom, et demande le suivant une seule fois", async () => {
+    const V = await monter({ query: { gabarit: "lecture" }, total: 3 });
+    await envoyer({ type: "chrome", siblings: ["next"] });
+    expect(bouton("navNext").title).toBe("Page suivante");
+    V.showPage(3);
+    expect(bouton("navNext").disabled).toBe(false);
+    expect(bouton("pillNext").getAttribute("aria-label")).toBe("Document suivant");
+    recus.length = 0;
+    bouton("navNext").click(); bouton("navNext").click();
+    await vider();
+    expect(voisins(), "deux clics ne sautent pas deux documents").toEqual(["next"]);
+  });
+
+  it("au milieu du document, elle tourne la page", async () => {
+    const V = await monter({ query: { gabarit: "lecture" }, total: 3 });
+    await envoyer({ type: "chrome", siblings: ["prev", "next"] });
+    V.showPage(2); recus.length = 0;
+    bouton("navNext").click();
+    await vider();
+    expect(voisins()).toEqual([]);
+  });
+
+  it("le clavier aussi, mais pas sur une touche tenue ; et un côté non déclaré ne part pas", async () => {
+    await monter({ query: { gabarit: "lecture" }, total: 1 });
+    await envoyer({ type: "chrome", siblings: ["next"] });
+    expect(document.body.classList.contains("voisins")).toBe(true);
+    recus.length = 0;
+    const frapper = (key, repeat) => document.dispatchEvent(new window.KeyboardEvent("keydown", { key, repeat, bubbles: true }));
+    frapper("ArrowRight", true); frapper("ArrowLeft", false);
+    await vider();
+    expect(voisins()).toEqual([]);
+    frapper("ArrowRight", false);
+    await vider();
+    expect(voisins()).toEqual(["next"]);
+  });
+
+  it("un `chrome` suivant sans `siblings` le retire", async () => {
+    await monter({ query: { gabarit: "lecture" }, total: 1 });
+    await envoyer({ type: "chrome", siblings: ["next"] });
+    await envoyer({ type: "chrome" });
+    expect(document.body.classList.contains("voisins")).toBe(false);
+    expect(bouton("navNext").disabled).toBe(true);
+  });
+
+  it("`?contract=1` annonce `reading-siblings`", async () => {
+    player.init(contexteMinimal());
+    const res = { statusCode: 0, headers: {}, body: "", setHeader() {}, end(b) { this.body = String(b); } };
+    await player.handler({ method: "GET", headers: {}, socket: {}, query: { contract: "1" } }, res);
+    expect(JSON.parse(res.body).capabilities).toContain("reading-siblings");
+  });
+});

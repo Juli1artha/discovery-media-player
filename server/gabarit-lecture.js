@@ -153,7 +153,11 @@ function barreLecture(o) {
   // interne (« Informations »), rien n'est mesuré chez un tiers : elle rejoint le menu.
   const legalEnBarre = o.tracked ? o.legalHtml : "";
   const legalAuMenu = o.tracked ? "" : o.legalHtml;
-  return `<div class="bar gbar">${retour}<div class=gtitre><b>${o.title}</b>${sousTitre}</div><div class=gtabs id=gTabs role=tablist aria-label="Documents" hidden></div>${o.isTest ? '<span class=testchip>🎭 Répétition — session de test</span>' : ""}${legalEnBarre}<span class=sp></span>${o.liveBar || ""}${o.preview ? DIRECT_BTN : ""}<span class=gslots id=gSlots>${enBarre.join("")}</span>${o.recherche ? `<button type=button class=ic id=gFindBtn title="Rechercher dans le document (Ctrl+F)" aria-label="Rechercher dans le document" aria-expanded=false aria-controls=gFind>${I.loupe}</button>` : ""}<button type=button class="ic barMore" id=barMore title="Plus d'actions" aria-label="Plus d'actions" aria-haspopup=menu>${I.plus}</button><div class=gprog aria-hidden=true><i id=gProg></i></div>${o.recherche ? rechercheHtml() : ""}</div>
+  // Le titre et la mention vont ensemble : côte à côte sur un écran large, l'un sous l'autre au téléphone, où leur
+  // rangée à deux faisait passer la barre à la ligne (95 px de haut à 390 px de large, mesuré le 17/12).
+  const titre = `<div class=gtitre><b>${o.title}</b>${sousTitre}</div>`;
+  const identite = legalEnBarre ? `<div class=gid>${titre}${legalEnBarre}</div>` : titre;
+  return `<div class="bar gbar">${retour}${identite}<div class=gtabs id=gTabs role=tablist aria-label="Documents" hidden></div>${o.isTest ? '<span class=testchip>🎭 Répétition — session de test</span>' : ""}<span class=sp></span>${o.liveBar || ""}${o.preview ? DIRECT_BTN : ""}<span class=gslots id=gSlots>${enBarre.join("")}</span>${o.recherche ? `<button type=button class=ic id=gFindBtn title="Rechercher dans le document (Ctrl+F)" aria-label="Rechercher dans le document" aria-expanded=false aria-controls=gFind>${I.loupe}</button>` : ""}<button type=button class="ic barMore" id=barMore title="Plus d'actions" aria-label="Plus d'actions" aria-haspopup=menu>${I.plus}</button><div class=gprog aria-hidden=true><i id=gProg></i></div>${o.recherche ? rechercheHtml() : ""}</div>
   <div class="barmenu gmenu" id=barMenu role=menu>${auMenu.join("")}<button type=button id=gTocMenu data-t=gTocBtn hidden>Sommaire</button><button type=button data-t=rotL>Pivoter à gauche</button><button type=button data-t=rotR>Pivoter à droite</button><button type=button data-t=fs>Plein écran</button>${legalAuMenu ? `<div class=gapropos>${legalAuMenu}</div>` : ""}</div>
   <div class=gcache hidden>${enReserve.join("")}<button type=button id=gTocBtn aria-controls=gToc aria-expanded=false>Sommaire</button><button type=button class=ic id=rotL title="Pivoter à gauche" aria-label="Pivoter le document à gauche">${I.rotL}</button><button type=button class=ic id=rotR title="Pivoter à droite" aria-label="Pivoter le document à droite">${I.rotR}</button><button type=button class=ic id=fs title="Plein écran">${I.fs}</button></div>
   <div class=gpill id=gPill role=toolbar aria-label="Navigation dans le document"><button type=button class=ic id=vignBtn title="Toutes les pages" aria-label="Afficher toutes les pages" aria-pressed=false>${I.pages}</button><span class=gsep></span><button type=button class=ic id=pillPrev title="Page précédente" aria-label="Page précédente">${I.prec}</button><button type=button class=pg id=pg title="Aller à une page" aria-label="Aller à une page"></button><button type=button class=ic id=pillNext title="Page suivante" aria-label="Page suivante">${I.suiv}</button><span class=gsep></span><button type=button class=gfit id=fitBtn aria-pressed=false>Page entière</button><span class=zoom><button type=button id=zout title="Dézoomer" aria-label="Dézoomer">−</button><span id=zlbl>100%</span><button type=button id=zin title="Zoomer" aria-label="Zoomer">+</button></span></div>`;
@@ -180,16 +184,18 @@ function sommaireHtml() {
 const LECTURE_CSS = `
   body.g-lecture{--bg:#e9ebef;--bar:#fff;color:#1b1d22}
   html:fullscreen body.g-lecture{--bg:#15171c}
-  body.g-lecture .gbar{position:relative;gap:8px;min-height:56px;padding-top:calc(8px + env(safe-area-inset-top));padding-bottom:8px;border-bottom:1px solid #e3e6eb;color:#1b1d22}
+  body.g-lecture .gbar{position:relative;gap:8px;min-height:47px;padding-top:calc(6px + env(safe-area-inset-top));padding-bottom:6px;border-bottom:1px solid #e3e6eb;color:#1b1d22}
   body.g-lecture .gbar .ic,body.g-lecture .gpill .ic{color:#1b1d22;border-color:transparent;border-radius:999px;width:34px;height:34px}
   body.g-lecture .gbar .ic svg,body.g-lecture .gpill .ic svg{width:18px;height:18px}
   body.g-lecture .gbar .ic:hover,body.g-lecture .gpill .ic:hover{background:#f1f3f6}
   body.g-lecture .gbar .ic:focus-visible,body.g-lecture .gpill button:focus-visible,body.g-lecture .gbtn:focus-visible{outline:2px solid #1b1d22;outline-offset:2px}
   body.g-lecture .gbar .ic:disabled,body.g-lecture .gpill .ic:disabled{opacity:.35;cursor:default;background:transparent}
+  .gid{display:flex;align-items:center;gap:8px;min-width:0}
+  .gid .lgl{flex:none}
   .gtitre{display:flex;flex-direction:column;min-width:0;line-height:1.25}
   .gtitre b{font-size:15px;font-weight:700;color:#1b1d22;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46vw}
   .gsub{font-size:12px;color:#5d6470;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46vw}
-  .gbtn{display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:13px;font-weight:650;border-radius:999px;padding:7px 15px;cursor:pointer;white-space:nowrap;text-decoration:none;flex:none}
+  .gbtn{display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:13px;font-weight:650;border-radius:999px;padding:6px 15px;cursor:pointer;white-space:nowrap;text-decoration:none;flex:none}
   .gprim{background:#1b1d22;color:#fff;border:1px solid #1b1d22}
   .gprim:hover{background:#33363d}
   .gsec{background:transparent;color:#1b1d22;border:1px solid #c9ced8}
@@ -206,6 +212,13 @@ const LECTURE_CSS = `
   .gprog{position:absolute;left:0;right:0;bottom:-1px;height:3px;background:#e3e6eb;pointer-events:none}
   .gprog i{display:block;height:100%;width:0;background:#1b1d22;transition:width .25s ease}
   .gpill{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:2px;padding:4px 6px;background:#fff;color:#1b1d22;border-radius:999px;box-shadow:0 6px 22px #0a0f2a2e,0 0 0 1px #0a0f2a0f;transition:opacity .2s ease;white-space:nowrap}
+  /* ⚠️ LA PASTILLE DANS LA BARRE (17/12/2026). Flottante, elle prenait 56 px au document : la page entière se
+     calcule au-dessus d'elle. Dès que la barre a la place, la page l'y range (placerPastille) — c'est une MESURE,
+     pas une largeur d'écran seule : des onglets, deux libellés longs ou une police agrandie la laissent flotter.
+     Dans la barre, elle ne s'efface plus : elle ne couvre rien. */
+  body.g-lecture .gbar .gpill{position:static;transform:none;flex:none;margin:0 auto;padding:0;background:transparent;box-shadow:none;z-index:auto}
+  body.g-lecture.g-nav .gbar>.sp{display:none}
+  body.g-lecture.g-nav .gfit{min-width:100px}
   .gsep{width:1px;height:18px;background:#e3e6eb;margin:0 4px}
   body.g-lecture .gpill .pg{color:#1b1d22;font-weight:650;font-variant-numeric:tabular-nums}
   body.g-lecture .gpill .pg:hover{background:#f1f3f6;color:#1b1d22}
@@ -224,11 +237,14 @@ const LECTURE_CSS = `
      flux) et forcerait une reconstruction des pages à chaque geste ; et sur un lien tracé elle porte
      « Lecture mesurée », qui doit rester visible. Seules la pastille et les flèches flottantes partent. */
   body.g-lecture.g-off .gpill,body.g-lecture.g-off .navp{opacity:0;pointer-events:none}
+  body.g-lecture.g-off .gbar .gpill{opacity:1;pointer-events:auto}
+  /* Un document voisin chez l'hôte : les flèches latérales existent aussi sur une page seule (une image). */
+  body.g-lecture.voisins.fit-page:not(.onepage) .navp{display:flex}
   body.g-lecture .navp{background:#fff;color:#1b1d22;box-shadow:0 2px 10px #0a0f2a2e;transition:opacity .2s ease}
   body.g-lecture .navp:hover{background:#f1f3f6}
   body.g-lecture .navp:focus-visible{outline:2px solid #1b1d22}
   body.g-lecture .barMore{display:inline-flex}
-  body.g-lecture .gmenu{top:62px;right:12px}
+  body.g-lecture .gmenu{top:53px;right:12px}
   body.g-lecture .gmenu .g-mob{display:none}
   body.g-lecture .gapropos{border-top:1px solid #e3e6eb;margin-top:4px;padding:6px 6px 2px}
   /* Le pied légal, dans la barre (lien tracé) ou dans le menu (aperçu) : plus jamais posé sur la page. */
@@ -261,6 +277,14 @@ const LECTURE_CSS = `
     body.g-lecture .gmenu{top:auto;left:0;right:0;bottom:0;border-radius:16px 16px 0 0;padding-bottom:calc(10px + env(safe-area-inset-bottom))}
     body.g-lecture .gmenu button{padding:13px 14px;font-size:15px}
     .gtitre b,.gsub{max-width:40vw}
+    /* UNE SEULE LIGNE, MENTION COMPRISE. ⚠️ La base de 90 px est ce qui évite le retour à la ligne : un élément
+       flexible passe à la ligne d'après sa largeur de BASE, pas d'après celle qu'il aurait en rétrécissant. */
+    .gid{flex:1 1 90px;flex-direction:column;align-items:flex-start;gap:1px}
+    .gid .gtitre{max-width:100%}
+    .gid .gtitre b,.gid .gsub{max-width:100%}
+    .gid+.gtabs+.sp,.gid+.gtabs+.testchip+.sp{display:none}
+    body.g-lecture .gid .lgl-pill{position:relative;padding:1px 7px 1px 5px;line-height:1.2;white-space:nowrap}
+    body.g-lecture .gid .lgl-pill::after{content:"";position:absolute;inset:-4px -8px -8px}
   }
   @media (max-width:520px){ body.g-lecture .gbar>.gtitre{display:flex} }
   @media (prefers-reduced-motion:reduce){ .gpill,body.g-lecture .navp,.gprog i{transition:none} }
@@ -317,7 +341,8 @@ const LECTURE_CSS = `
   .gfindn.vide{color:#9b1c1c}
   /* ⚠️ LA LOUPE (#612) A FAIT PASSER « ⋯ » À LA LIGNE SUR TÉLÉPHONE : à 375 px, retour + titre (150 px) + bouton plein
      + loupe + ⋯ demandaient 382 px — la barre passait de 56 à 95 px. Le titre cède la place, il reste coupé net. */
-  @media(max-width:420px){ .gtitre b,.gsub{max-width:30vw} }
+  /* Sur un téléphone étroit, l'icône « i » cède la place au texte de la mention, jamais l'inverse. */
+  @media(max-width:420px){ body.g-lecture .gbar{gap:5px;padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right))} body.g-lecture .gid .lgl-pill{padding-left:7px} body.g-lecture .gid .lgl-pill svg{display:none} .gbar>.gtitre b,.gbar>.gtitre .gsub{max-width:30vw} }
   ::highlight(pdf-trouve){background-color:rgba(255,196,0,.42)}
   ::highlight(pdf-courant){background-color:rgba(255,128,0,.72)}
   .textLayer .g-trouve{background-color:rgba(255,196,0,.42)}

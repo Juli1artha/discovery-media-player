@@ -269,3 +269,67 @@ describe("⚠️ #595 — les commandes s'effacent, la barre non", () => {
     expect(document.body.classList.contains("g-off")).toBe(false);
   });
 });
+
+describe("⚠️ 17/12 — la pastille dans la barre, quand elle y tient", () => {
+  const ecran = (w) => Object.defineProperty(window, "innerWidth", { value: w, configurable: true });
+  const pastille = () => document.getElementById("gPill");
+  afterEach(() => ecran(1024));
+
+  it("dès 900 px, elle est dans la barre, n'y est qu'une fois, et ne s'efface pas", async () => {
+    ecran(1200);
+    await monter({ query: { gabarit: "lecture" } });
+    expect(pastille().parentNode.classList.contains("gbar")).toBe(true);
+    expect(document.querySelectorAll("#gPill")).toHaveLength(1);
+    const html = await htmlApercu({ gabarit: "lecture" });
+    expect(html).toContain("body.g-lecture.g-off .gbar .gpill{opacity:1;pointer-events:auto}");
+  });
+
+  it("au téléphone, elle flotte ; l'écran s'élargit, elle monte ; il rétrécit, elle redescend", async () => {
+    ecran(390);
+    await monter({ query: { gabarit: "lecture" } });
+    expect(pastille().parentNode).toBe(document.body);
+    ecran(1200); window.__refit();
+    expect(pastille().parentNode.classList.contains("gbar")).toBe(true);
+    ecran(390); window.__refit();
+    expect(pastille().parentNode).toBe(document.body);
+    expect(document.body.classList.contains("g-nav")).toBe(false);
+  });
+
+  it("une barre qui déborde la rend à la page, même sur un grand écran", async () => {
+    ecran(1200);
+    await monter({ query: { gabarit: "lecture" } });
+    Object.defineProperty(document.querySelector(".gbar"), "scrollWidth", { value: 1400, configurable: true });
+    window.__refit();
+    expect(pastille().parentNode).toBe(document.body);
+  });
+});
+
+describe("⚠️ 17/12 — la largeur de lecture", () => {
+  const A4 = { width: 595, height: 842 };
+  const largeurDePage = () => parseInt(document.querySelector("#pages .page").style.width, 10);
+  const elargir = () => { Object.defineProperty(document.getElementById("scroll"), "clientWidth", { value: 1600, configurable: true }); window.__refit(); };
+
+  it("une notice portrait s'arrête à 1 100 px ; « Largeur » va jusqu'au bord", async () => {
+    await monter({ query: { gabarit: "lecture" }, vp: A4 });
+    elargir();
+    expect(largeurDePage()).toBe(1100);
+    const fit = document.getElementById("fitBtn");
+    fit.click(); fit.click();
+    expect(fit.textContent).toBe("Page entière");
+    expect(largeurDePage()).toBe(1584);
+  });
+  it("`fit=width` et l'ancien gabarit n'ont pas de plafond", async () => {
+    for (const query of [{ gabarit: "lecture", fit: "width" }, { fit: "auto" }, {}]) {
+      await monter({ query, vp: A4 });
+      elargir();
+      expect(largeurDePage(), JSON.stringify(query)).toBe(query.gabarit ? 1584 : 1570);
+    }
+  });
+});
+
+describe("⚠️ 17/12 — « Lecture mesurée » tient avec le titre", () => {
+  it("sur un lien tracé, la mention est dans le bloc du titre, une seule fois", () => {
+    const html = barreLecture({ reglages: reglagesLecture({ gabarit: "lecture" }), preview: false, embed: true, title: "T", fileUrl: "/f", allowDownload: true, isTest: false, liveBar: "", legalHtml: "<i>MENTION</i>", tracked: true });
+    expect(html).toMatch(/<div class=gid><div class=gtitre>.*<\/div><i>MENTION<\/i><\/div>/);
+  });
+});

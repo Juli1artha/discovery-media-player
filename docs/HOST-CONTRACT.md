@@ -41,7 +41,7 @@ need.
   "contract": 1,
   "version": "<the running version>",
   "runtime": { "node": "<what this instance runs on>", "nodeRequired": ">=22.13.0" },
-  "capabilities": ["docshare", "presentations", "embed-denied", "host-fetch", "brand-reference", "host-auth", "host-share", "host-mail", "retention", "link-protection", "start-page", "fit", "reading-layout", "host-chrome", "reading-contact", "reading-search", "reading-outline", "reading-live-panel", "present-attach", "host-sessions-batch"],
+  "capabilities": ["docshare", "presentations", "embed-denied", "host-fetch", "brand-reference", "host-auth", "host-share", "host-mail", "retention", "link-protection", "start-page", "fit", "reading-layout", "host-chrome", "reading-contact", "reading-search", "reading-outline", "reading-live-panel", "reading-siblings", "present-attach", "host-sessions-batch"],
   "frameAncestors": ["'self'", "https://*.vercel.app", "https://app.example.com"],
   "separateIssuer": true,
   "internalStrict": true,
@@ -994,11 +994,13 @@ With `page` in effect, side arrows appear, and `Space` / `PageDown` turn a whole
 scroll one screen, as the browser would once the document has focus.
 
 **`?gabarit=lecture`** (capability `reading-layout`) serves the reading layout instead of the classic
-bar: a thin light bar with **one** filled action and at most one outlined action, a floating navigation
+bar: a thin light bar with **one** filled action and at most one outlined action, a navigation
 pill (pages, previous, page number, next, "Page entière / Largeur", zoom), and everything else in the `⋯`
-menu (download, rotate, full screen, and "about" on the internal preview). Without the parameter the
+menu (download, rotate, full screen, and "about" on the internal preview). From 900 px wide, the pill sits **in
+the bar** as long as it fits there (measured: tabs or long labels leave it floating at the bottom of the page). Without the parameter the
 page is served exactly as before; with an assistant enabled on the link, the classic bar is kept. With no
-`?fit=`, this layout opens in `auto`.
+`?fit=`, this layout opens in `auto`; when `auto` picks the width, the page stops at 1,100 px — wider, a portrait
+page shows less of itself without reading better. `fit=width` and the reader's own "Largeur" button have no such limit.
 
 - `primary=contact|share|present|download` (default `share`) and `secondary=…` choose which of the player's own
   actions are put forward; `primaryLabel=` / `secondaryLabel=` (1–40 characters) rename them, and
@@ -1043,10 +1045,10 @@ is a contract in two copies, and the day it changes only one of them knows.
 **player → host:** `close` · `share` · `embed-ready` · `embed-denied {reason}` · `present-left` ·
 `present-denied` · `present-invite {slug}` · `present-handover {slug}` · `present-switch {slug}` ·
 `present-started {slug}` · `present-ended {slug}` · `present-attached {slug}` ·
-`present-attach-failed {slug, reason}` · `present-request` · `host-action {id}` · `page {page, total}`
+`present-attach-failed {slug, reason}` · `present-request` · `host-action {id}` · `page {page, total}` · `sibling {direction}`
 
 **host → player:** `handover-done` · `present-attach {slug, control}` ·
-`chrome {subtitle?, tabs?, activeTab?, actions?, presenter?}`
+`chrome {subtitle?, tabs?, activeTab?, actions?, presenter?, siblings?}`
 
 ### Declaring the reading bar (`chrome`, `host-action`, `page`)
 
@@ -1090,6 +1092,12 @@ something of the host's (a side panel), and the reader's current page.
   seven buttons, unchanged.
 - **`page {page, total}`** (player → host): on every change of the current page, in both layouts, and
   only when a page frames the player.
+- **`siblings`** (capability **`reading-siblings`**): the sides on which the host has another document, a list of
+  `prev`, `next` without repeats (any other value drops the whole message). On the first or last page, the arrow
+  of that side then stays active, is renamed "Document précédent" / "Document suivant", and — like `←` / `→` — sends
+  **`sibling {direction}`** instead of stopping; a single-page document gets its side arrows too. The host opens the
+  other document, as for a tab. Nothing is sent for a held key, nor more than once a second, nor while a
+  presentation is live unless `presenter` names `switch`. Without `siblings`, the arrows stop at both ends, as before.
 
 ### Starting a presentation from the host (`present-attach`)
 
