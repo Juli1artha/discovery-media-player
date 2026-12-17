@@ -187,7 +187,7 @@ function viewerHtml(share, nonce, logoUrl, pitch) {
   .textLayer ::selection{background:rgba(60,120,255,.4)}
   .ph{display:grid;place-items:center;color:#999;font-size:12px}
 ${LEGAL_CSS}
-  ${lecture ? LECTURE_CSS : ""}
+  ${lecture ? LECTURE_CSS + "\n  #pages{padding:8px}" : ""}
   /* Loader (moderne) : couvre la zone, logo + barre de progression réelle, puis fondu. */
   #load{position:absolute;inset:0;background:#fff;display:flex;align-items:center;justify-content:center;z-index:6;transition:opacity .4s ease}
   #load.hide{opacity:0;pointer-events:none}
@@ -408,7 +408,10 @@ ${LEGAL_CSS}
     // decide d apres la premiere page (Player.viewer.ajustementInitial). Sans ?fit=, il reste 'largeur' :
     // un hote qui ne demande rien ne voit aucun changement.
     var ajust='largeur';
-    function poserAjustement(){ ajust=Player.viewer.ajustementInitial(CFG.fit||(CFG.lecture?'auto':''),firstAspect,numPages); majAjustement(); }
+    // LA LARGEUR DE LECTURE (17/12) : quand auto choisit la largeur, une notice portrait s arrete a 1 100 px. Dans un
+    // cadre de 1 600 px elle s etirait, et on n en voyait plus que 28 % d une page. Le bouton « Largeur » leve le plafond.
+    var plafond;
+    function poserAjustement(){ var d=CFG.fit||(CFG.lecture?'auto':''); ajust=Player.viewer.ajustementInitial(d,firstAspect,numPages); plafond=CFG.lecture?Player.viewer.plafondDeLecture(d,ajust):undefined; majAjustement(); placerPastille(); }
     // Le gabarit « lecture » ouvre en auto quand l hote ne precise rien : c est lui qui a ete pense pour
     // la page entiere. L ancien gabarit, lui, reste en largeur sans ?fit= — rien ne change pour qui ne demande rien.
     function majAjustement(){ document.body.classList.toggle('fit-page',ajust==='page'); document.body.classList.toggle('multi',numPages>1);
@@ -416,7 +419,7 @@ ${LEGAL_CSS}
     // LA BASCULE EN COURS DE LECTURE (#595) : #594 ne posait l ajustement qu a l ouverture, et la touche 0
     // revient au zoom 1 sans changer d ajustement. Le bouton de la pastille passe de l un a l autre en
     // gardant la page.
-    function basculerAjustement(){ if(!numPages)return; compter('ajustement'); ajust=ajust==='page'?'largeur':'page'; majAjustement(); var c=cur||1; if(pdfDoc||IS_IMG){ build(); restaurerPage(c); } }
+    function basculerAjustement(){ if(!numPages)return; compter('ajustement'); plafond=undefined; ajust=ajust==='page'?'largeur':'page'; majAjustement(); var c=cur||1; if(pdfDoc||IS_IMG){ build(); restaurerPage(c); } }
     // ATTENTION : LE LECTEUR GARDAIT TOUTES LES PAGES RENDUES (P1 audit externe).
     //
     // rendered[n] n etait jamais evince, les canvas restaient dans le DOM, et un build() de refit
@@ -441,7 +444,7 @@ ${LEGAL_CSS}
     // laisse pas defiler vers une page qui n arrive jamais. Le remede durable est un defilement
     // segmente ; ceci est le plafond explicite, jamais silencieux, en attendant.
     var atteignables=0;
-    var MARGE_VIRTUELLE=3, ESPACE_PAGES=16, HAUT_PAGES=22;             // = CSS #pages (gap, padding-top)
+    var MARGE_VIRTUELLE=3, ESPACE_PAGES=16, HAUT_PAGES=CFG.lecture?8:22; // = CSS #pages (gap, padding-top)
     var VIGN_MARGE_VIRTUELLE=4, ESPACE_VIGN=10, HAUT_VIGN=12, VIGN_BORDURE=4; // = CSS .vign-in / .vg
     var pagesAvant=null, pagesApres=null, vignAvant=null, vignApres=null, rafPages=0, rafVign=0;
     var tacheDoc=null, docGen=0, tChargement=null, DELAI_CHARGEMENT_MS=120000;
@@ -907,11 +910,11 @@ ${LEGAL_CSS}
       document.addEventListener('keydown',clavierDeLecture);
       var _pgb=document.getElementById('pg'); if(_pgb) _pgb.addEventListener('click',demanderPage);
       var _np=document.getElementById('navPrev'), _nn=document.getElementById('navNext');
-      if(_np) _np.addEventListener('click',function(){ compter('fleches'); allerA((cur||1)-1); });
-      if(_nn) _nn.addEventListener('click',function(){ compter('fleches'); allerA((cur||1)+1); });
+      if(_np) _np.addEventListener('click',function(){ compter('fleches'); avancer(-1); });
+      if(_nn) _nn.addEventListener('click',function(){ compter('fleches'); avancer(1); });
       var _pp=document.getElementById('pillPrev'), _pn=document.getElementById('pillNext'), _fb=document.getElementById('fitBtn');
-      if(_pp) _pp.addEventListener('click',function(){ compter('fleches'); allerA((cur||1)-1); });
-      if(_pn) _pn.addEventListener('click',function(){ compter('fleches'); allerA((cur||1)+1); });
+      if(_pp) _pp.addEventListener('click',function(){ compter('fleches'); avancer(-1); });
+      if(_pn) _pn.addEventListener('click',function(){ compter('fleches'); avancer(1); });
       if(_fb) _fb.addEventListener('click',basculerAjustement);
       if(CFG.lecture) veiller();
       if(CFG.lecture) initRecherche();
@@ -1119,7 +1122,7 @@ ${LEGAL_CSS}
       }).catch(refuserWorker);
     }catch(e){ refuserWorker(); }
     // Bord à bord en une-page mobile : chaque millimètre compte, surtout pour un PDF paysage.
-    function baseWidth(){ var pad=(onePage&&window.innerWidth<=820)?0:30; return (scrollEl.clientWidth||900)-pad; }
+    function baseWidth(){ var pad=(onePage&&window.innerWidth<=820)?0:(CFG.lecture?16:30); return (scrollEl.clientWidth||900)-pad; }
     // Hauteur du document OCCULTÉE par la bottom sheet du bot (mobile, état compagnon) : la page une-page se
     // re-fit dans l'espace VISIBLE au-dessus — le prospect voit la page ET la conversation en même temps.
     // 0 sur desktop (panneau latéral), sheet réduite, ou état plein (doc en pause derrière le scrim).
@@ -1144,12 +1147,13 @@ ${LEGAL_CSS}
     // page-la que le suivi enregistre. Une proportion non tournee a 90 degres fausse donc les
     // statistiques d un partage, en silence et sans rien casser a l ecran.
     function aspectEffectif(){ return Player.viewer.aspectApresRotation(firstAspect,rot); }
-    function targetWidth(){ return Player.viewer.fitWidth({containerWidth:baseWidth(),containerHeight:scrollEl.clientHeight,zoom:zoom,onePage:onePage,aspect:firstAspect,rotation:rot,overlap:botOverlap(),reserve:onePageReserve()+reservePastille(),ajustement:ajust}); }
+    function targetWidth(){ return largeurA(zoom,onePage); }
+    function largeurA(z,une){ return Player.viewer.fitWidth({containerWidth:baseWidth(),containerHeight:scrollEl.clientHeight,zoom:z,onePage:une,aspect:firstAspect,rotation:rot,overlap:botOverlap(),reserve:onePageReserve()+reservePastille(),ajustement:ajust,largeurMax:plafond,respiration:CFG.lecture?16:undefined}); }
     // ⚠️ LA PASTILLE DU GABARIT LECTURE FLOTTE SUR LE BAS DU CADRE : sans cette reserve, la « page entiere »
     // avait ses 50 derniers pixels sous la pastille tant qu elle etait visible — mesure dans Chrome le 11/11
     // (page jusqu a 706 px dans un cadre de 712, pastille de 708 a 750 dans la fenetre). Hauteur reelle,
     // pas une constante : la pastille grandit avec la police de l utilisateur.
-    function reservePastille(){ if(!CFG.lecture||ajust!=='page')return 0; var g=document.getElementById('gPill'); if(!g)return 0; var r=g.getBoundingClientRect(), sr=scrollEl.getBoundingClientRect(); return Math.max(0,Math.round(sr.bottom-r.top)); }
+    function reservePastille(){ if(!CFG.lecture||ajust!=='page')return 0; var g=document.getElementById('gPill'); if(!g||document.body.classList.contains('g-nav'))return 0; var r=g.getBoundingClientRect(), sr=scrollEl.getBoundingClientRect(); return Math.max(0,Math.round(sr.bottom-r.top)); }
     // IMAGE — la visionneuse ne savait lire QUE du PDF (pdf.js). Une axonométrie en .jpg
     // partait donc dans getDocument() et échouait sur « structure invalide ».
     // Elle devient une page unique : tout le chrome — loader, zoom, plein écran, Partager,
@@ -1234,7 +1238,7 @@ ${LEGAL_CSS}
     function totalDefilable(){ return onePage?numPages:(atteignables||numPages); }
     // Ce que le defilement continu atteindrait a un autre zoom — pour dire au lecteur si reduire suffit.
     function atteignablesAuZoom(z){
-      var w=Math.round(Player.viewer.fitWidth({containerWidth:baseWidth(),containerHeight:scrollEl.clientHeight,zoom:z,onePage:false,aspect:firstAspect,rotation:rot,overlap:botOverlap(),reserve:onePageReserve()+reservePastille(),ajustement:ajust}));
+      var w=Math.round(largeurA(z,false));
       return Player.viewer.pagesAtteignables({hauteurElement:Math.round(w*aspectEffectif()),ecart:ESPACE_PAGES,decalageHaut:HAUT_PAGES,total:numPages});
     }
     function creerPage(i,w,h){ var d=document.createElement('div'); d.className='page ph'; d.dataset.p=i; d.style.width=w+'px'; d.style.height=h+'px'; d.textContent='Page '+i; if(io)io.observe(d); if(ioCur)ioCur.observe(d); return d; }
@@ -1508,7 +1512,21 @@ ${LEGAL_CSS}
         if((ctrlF||barre)&&rechDispo()){ e.preventDefault(); ouvrirRecherche(); }
       });
     }
-    function syncNav(){ var st=Player.viewer.arrowState(cur,numPages); ['navPrev','pillPrev'].forEach(function(id){ var b=document.getElementById(id); if(b)b.disabled=st.prevDisabled; }); ['navNext','pillNext'].forEach(function(id){ var b=document.getElementById(id); if(b)b.disabled=st.nextDisabled; });
+    // ── AU BOUT DU DOCUMENT, LE SUIVANT (17/12) ─────────────────────────────────────────────────────────────
+    // L hote qui montre un dossier dit de quel cote il a un autre document (chrome, siblings). La fleche reste alors
+    // active a la derniere page et lui renvoie sibling : lui seul sait fabriquer le lien de l autre document.
+    // ⚠️ PAS PENDANT UN DIRECT, sauf si l hote sait changer de document (switch) : recharger le cadre terminerait la
+    // presentation pour l audience — la regle des onglets. Pas non plus sur une touche tenue : on parcourrait le
+    // dossier entier. Et une demande a la fois : deux clics ne sautent pas deux documents.
+    var VOISINS=Object.create(null), tVoisin=0;
+    function voisin(cote){ return !!VOISINS[cote]&&!(PRES&&!(GESTES_HOTE&&GESTES_HOTE['switch'])); }
+    function avancer(d,tenue){
+      var p=(cur||1)+d, cote=d<0?'prev':'next';
+      if(numPages&&(p<1||p>numPages)&&voisin(cote)){ if(tenue||Date.now()-tVoisin<1000)return; tVoisin=Date.now(); Player.bridge.sendToHost({type:'sibling',direction:cote}); return; }
+      allerA(p);
+    }
+    function nommerFleche(b,cote,bout){ var t=(bout&&voisin(cote)?'Document ':'Page ')+(cote==='prev'?(bout&&voisin(cote)?'précédent':'précédente'):(bout&&voisin(cote)?'suivant':'suivante')); b.title=t; b.setAttribute('aria-label',t); }
+    function syncNav(){ var st=Player.viewer.arrowState(cur||1,numPages); if(CFG.lecture){ ['navPrev','pillPrev'].forEach(function(id){ var b=document.getElementById(id); if(b) nommerFleche(b,'prev',st.prevDisabled); }); ['navNext','pillNext'].forEach(function(id){ var b=document.getElementById(id); if(b) nommerFleche(b,'next',st.nextDisabled); }); st={prevDisabled:st.prevDisabled&&!voisin('prev'),nextDisabled:st.nextDisabled&&!voisin('next')}; } ['navPrev','pillPrev'].forEach(function(id){ var b=document.getElementById(id); if(b)b.disabled=st.prevDisabled; }); ['navNext','pillNext'].forEach(function(id){ var b=document.getElementById(id); if(b)b.disabled=st.nextDisabled; });
       var gp=document.getElementById('gProg'); if(gp&&numPages) gp.style.width=Player.viewer.progressPercent(cur||1,numPages)+'%'; }
     function champDeSaisie(t){ return !!(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName||''))); }
     // ⚠️ CE QUE LE CLAVIER NE PREND PAS. Rien dans un champ (chat, partage, recherche de la carte live), rien
@@ -1522,8 +1540,8 @@ ${LEGAL_CSS}
       if(e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||champDeSaisie(e.target)||onePage||!numPages)return;
       var k=e.key, surBouton=!!(e.target&&/^(BUTTON|A)$/.test(e.target.tagName||'')), deborde=scrollEl.scrollWidth>scrollEl.clientWidth+1, entiere=ajust==='page';
       var fait=true;
-      if(k==='ArrowRight'&&!deborde) allerA((cur||1)+1);
-      else if(k==='ArrowLeft'&&!deborde) allerA((cur||1)-1);
+      if(k==='ArrowRight'&&!deborde) avancer(1,e.repeat);
+      else if(k==='ArrowLeft'&&!deborde) avancer(-1,e.repeat);
       else if(entiere&&(k==='PageDown'||(k===' '&&!e.shiftKey&&!surBouton))) allerA((cur||1)+1);
       else if(entiere&&(k==='PageUp'||(k===' '&&e.shiftKey&&!surBouton))) allerA((cur||1)-1);
       // ⚠️ EN LARGEUR, LE DEFILEMENT D UN ECRAN N EXISTAIT QUE DOCUMENT CLIQUE. Le cadre qui defile est #scroll,
@@ -1583,7 +1601,7 @@ ${LEGAL_CSS}
     // nomme (presenter). Et changer d onglet pendant le direct recharge le cadre, ce qui coupe la presentation au
     // client : sans switch declare, les onglets attendent la fin du direct.
     var GESTES_HOTE=Object.create(null);
-    function marquerOngletsDirect(){ var bloque=!!PRES&&!(GESTES_HOTE&&GESTES_HOTE['switch']);
+    function marquerOngletsDirect(){ syncNav(); var bloque=!!PRES&&!(GESTES_HOTE&&GESTES_HOTE['switch']);
       [].slice.call(document.querySelectorAll('#gTabs .gtab')).forEach(function(b){ if(bloque){ b.setAttribute('aria-disabled','true'); b.title='Terminez la présentation en direct pour changer de document'; } else { b.removeAttribute('aria-disabled'); b.removeAttribute('title'); } }); }
     // « PRESENTER » CONFIE A L HOTE (13/11). Lancee depuis ce cadre, une presentation n a pas de proprietaire quand
     // l hote vit sur une autre origine (aucune session ici) : personne ne peut alors en changer le document. L hote qui
@@ -1620,9 +1638,32 @@ ${LEGAL_CSS}
           b.addEventListener('click',function(){ if(b.getAttribute('aria-disabled')==='true')return; marquerOnglet(t.id); Player.bridge.sendToHost({type:'host-action',id:t.id}); }); tabs.appendChild(b); });
         tabs.hidden=!(m.tabs&&m.tabs.length); marquerOnglet(m.activeTab||''); }
       GESTES_HOTE=Object.create(null); (m.presenter||[]).forEach(function(g){ GESTES_HOTE[g]=true; });
+      VOISINS=Object.create(null); (m.siblings||[]).forEach(function(s){ VOISINS[s]=true; });
+      document.body.classList.toggle('voisins',!!(m.siblings&&m.siblings.length));
       marquerGestesHote();
       marquerOngletsDirect();
       placerActions(m.actions||null);
+      syncNav();
+      if(placerPastille()) window.__refit();
+    }
+    // ── LA PASTILLE DANS LA BARRE, SI ELLE Y TIENT (17/12) ──────────────────────────────────────────────────
+    // Rend vrai si elle a change de place : la hauteur utile change, donc le document est a reconstruire. On essaie
+    // dans la barre, on mesure, on la rend a sa place flottante si la barre deborde ou si le titre n a plus 140 px.
+    var pastilleDomicile=null;
+    function placerPastille(){
+      if(!CFG.lecture) return false;
+      var g=document.getElementById('gPill'), b=document.querySelector('.gbar'), t=document.querySelector('.gtitre b'), s=b&&b.querySelector('.sp'); if(!g||!b||!t||!s) return false;
+      var avant=g.parentNode===b, focus=g.contains(document.activeElement)?document.activeElement:null;
+      if(!pastilleDomicile) pastilleDomicile={parent:g.parentNode,suivant:g.nextSibling};
+      var dedans=window.innerWidth>=900;
+      if(dedans){
+        if(!avant) b.insertBefore(g,s.nextSibling);
+        document.body.classList.add('g-nav');
+        dedans=b.scrollWidth<=b.clientWidth+1&&t.clientWidth>=Math.min(t.scrollWidth,140);
+      }
+      if(!dedans){ document.body.classList.remove('g-nav'); if(g.parentNode===b) pastilleDomicile.parent.insertBefore(g,pastilleDomicile.suivant); }
+      if(focus&&document.activeElement!==focus){ try{ focus.focus({preventScroll:true}); }catch(e){} }
+      return dedans!==avant;
     }
     // ── LES COMMANDES S EFFACENT (#595) — la pastille et les fleches, jamais la barre ─────────────────────
     // Trois secondes sans geste, et seule la page reste (et la progression, dans la barre). Un mouvement, un
@@ -1856,7 +1897,9 @@ ${LEGAL_CSS}
       if(vignOuvert) vignConstruire();   // la proportion des vignettes a change
       if(onePage) showPage(c); else restaurerPage(c);
     }
-    window.__refit=function(){ if(!pdfDoc)return; var c=cur||1; build(); restaurerPage(c); };
+    // ⚠️ UNE IMAGE SE RE-AJUSTE AUSSI (17/12) : la garde etait « pas de pdfDoc », et une image gardait la taille du cadre
+    // d ouverture quand la fenetre s agrandissait ou passait en plein ecran.
+    window.__refit=function(){ if(!pdfDoc&&!(IS_IMG&&numPages))return; placerPastille(); var c=cur||1; build(); restaurerPage(c); };
     window.__allerPage=scrollToPage;   // le saut d audience cherchait l element par data-p : il n existe plus forcement
     var _rzT; window.addEventListener('resize',function(){ clearTimeout(_rzT); _rzT=setTimeout(function(){ window.__refit(); },160); });
     // ÉCRAN PARTAGÉ mobile : le fond au-dessus/en-dessous du document prolonge les couleurs de la page

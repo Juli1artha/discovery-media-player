@@ -89,7 +89,13 @@ export type PlayerMessage =
   // actions du player : `share` garde son message, `present` et `download` agissent dans la page.
   | { type: "host-action"; id: string }
   // #596 — la page courante, à chaque changement (pas à chaque pixel). L'hôte n'en savait rien.
-  | { type: "page"; page: number; total: number };
+  | { type: "page"; page: number; total: number }
+  // Le lecteur a demandé la page d'après la dernière (ou d'avant la première), et l'hôte a dit avoir un document de ce
+  // côté (`siblings`) : à lui de l'ouvrir, le player ne fabrique aucun lien.
+  | { type: "sibling"; direction: SiblingDirection };
+
+/** De quel côté du document l'hôte a un autre document à ouvrir. */
+export type SiblingDirection = "prev" | "next";
 
 /** Un onglet de la barre déclarée par l'hôte. */
 export type ChromeTab = { id: string; label: string };
@@ -108,7 +114,7 @@ export type HostMessage =
   | { type: "present-attach"; slug: string; control: string }
   // #596 — la barre du gabarit « lecture », déclarée par l'hôte. Elle REMPLACE en entier la précédente :
   // le dernier `chrome` reçu l'emporte, et un champ absent est vide, pas « inchangé ».
-  | { type: "chrome"; subtitle?: string; tabs?: ChromeTab[]; activeTab?: string; actions?: ChromeAction[]; presenter?: PresenterGesture[] };
+  | { type: "chrome"; subtitle?: string; tabs?: ChromeTab[]; activeTab?: string; actions?: ChromeAction[]; presenter?: PresenterGesture[]; siblings?: SiblingDirection[] };
 
 /** Les champs que porte chaque type, dans chaque sens. Un type absent de sa table n'existe pas. */
 type Champ = "slug" | "reason" | "control" | "id";
@@ -134,6 +140,7 @@ type WireMessage = {
   type: string; slug?: string; reason?: string; control?: string; id?: string;
   page?: number; total?: number;
   subtitle?: string; tabs?: ChromeTab[]; activeTab?: string; actions?: ChromeAction[]; presenter?: PresenterGesture[];
+  siblings?: SiblingDirection[]; direction?: SiblingDirection;
 };
 
 /** Un libellé : une chaîne de 1 à `max` caractères une fois les blancs repliés. Rien d'autre n'en sort. */
@@ -160,6 +167,7 @@ function liste<T extends { id: string }>(v: unknown, max: number, lire: (o: Reco
 
 const PLACES = new Set(["primary", "secondary", "menu"]);
 const GESTES = new Set<string>(["start", "switch", "invite", "handover"]);
+const DIRECTIONS = new Set<string>(["prev", "next"]);
 
 // ⚠️ LES MESSAGES COMPOSÉS SE LISENT CHAMP PAR CHAMP, ET N'EMPORTENT QUE CE QU'ILS NOMMENT. Un champ
 // inconnu (`html`, `onclick`) n'est pas recopié : la sortie est construite, jamais filtrée à partir de
@@ -198,6 +206,14 @@ function lireChrome(d: Record<string, unknown>): HostMessage | null {
     for (const g of p) { if (typeof g !== "string" || !GESTES.has(g) || vus.has(g)) return null; vus.add(g); }
     lu.presenter = [...vus] as PresenterGesture[];
   }
+  // Les côtés où l'hôte a un autre document : même règle, une valeur inconnue ou répétée fait tomber le message.
+  if (d.siblings !== undefined) {
+    const s = d.siblings;
+    if (!Array.isArray(s) || s.length > DIRECTIONS.size) return null;
+    const vus = new Set<string>();
+    for (const x of s) { if (typeof x !== "string" || !DIRECTIONS.has(x) || vus.has(x)) return null; vus.add(x); }
+    lu.siblings = [...vus] as SiblingDirection[];
+  }
   return lu;
 }
 
@@ -212,6 +228,9 @@ function lirePage(d: Record<string, unknown>): PlayerMessage | null {
 // une table indexée par le type reçu : aucun nom venu de l'autre fenêtre ne choisit la fonction appelée.
 // `undefined` = ce type n'est pas composé ; `null` = il l'est, mais le message est mal formé.
 function composePlayer(type: string, d: Record<string, unknown>): PlayerMessage | null | undefined {
+  if (type === "sibling") {
+    return typeof d.direction === "string" && DIRECTIONS.has(d.direction) ? { type: "sibling", direction: d.direction as SiblingDirection } : null;
+  }
   return type === "page" ? lirePage(d) : undefined;
 }
 function composeHote(type: string, d: Record<string, unknown>): HostMessage | null | undefined {
@@ -226,12 +245,14 @@ export function toWire(msg: PlayerMessage | HostMessage): WireMessage {
   if ("control" in msg && msg.control) wire.control = msg.control;
   if ("id" in msg && msg.id) wire.id = msg.id;
   if (msg.type === "page") { wire.page = msg.page; wire.total = msg.total; }
+  if (msg.type === "sibling") wire.direction = msg.direction;
   if (msg.type === "chrome") {
     if (msg.subtitle !== undefined) wire.subtitle = msg.subtitle;
     if (msg.tabs) wire.tabs = msg.tabs.map((t) => ({ id: t.id, label: t.label }));
     if (msg.activeTab !== undefined) wire.activeTab = msg.activeTab;
     if (msg.actions) wire.actions = msg.actions.map((a) => ({ id: a.id, label: a.label, place: a.place }));
     if (msg.presenter) wire.presenter = [...msg.presenter];
+    if (msg.siblings) wire.siblings = [...msg.siblings];
   }
   return wire;
 }

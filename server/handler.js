@@ -812,6 +812,9 @@ async function handlerMesure(req, res) {
           // « Passer la main » n'y existent que si `chrome` les nomme (`presenter`), et les onglets attendent la fin
           // du direct tant que `switch` n'est pas nommé.
           "reading-live-panel",
+          // `reading-siblings` : l'hôte dit par `chrome` (`siblings`) qu'il a un document avant ou après celui-ci ; aux deux
+          // bouts du document, les flèches et ← / → lui renvoient `sibling` au lieu de s'arrêter.
+          "reading-siblings",
           // `present-attach` : la page du présentateur accepte qu'on lui CONFIE une présentation par le
           // pont (jeton de contrôle en postMessage), et annonce `present-started` / `present-ended`.
           // Sans cette capacité, un hôte enverrait son jeton à une page qui ne l'écoute pas, et

@@ -12,6 +12,28 @@ the notes there are this file's section for that version.
 
 ## [Unreleased]
 
+### Added
+
+- **Au bout du document, la flèche passe au suivant (`chrome.siblings`, message `sibling`, capacité `reading-siblings`).**
+  Un hôte qui montre un dossier dit de quel côté il a un autre document ; à la première et à la dernière page, les
+  flèches et `←` / `→` le lui demandent au lieu de s'arrêter. Une image seule reçoit aussi ses flèches. Jamais sur une
+  touche tenue, ni pendant un direct que l'hôte ne sait pas basculer. Additif : sans `siblings`, rien ne change.
+
+### Changed
+
+- **Le gabarit « lecture » rend sa place au document.** Dès 900 px de large, la pastille de navigation entre dans la
+  barre quand elle y tient — mesuré, donc des onglets ou des libellés longs la laissent flotter — et ne réserve plus rien
+  en bas. La barre passe de 56 à 47 px, la respiration de 28 à 16. Dans un cadre de 1619 × 714, une image 16:9 passe de
+  1020 × 574 à 1157 × 651. L'ancien gabarit est servi à l'identique.
+- **Une notice portrait s'arrête à 1 100 px de large** quand c'est `auto` qui choisit la largeur. Étirée dans un grand
+  cadre, on n'en voyait plus qu'une bande. `fit=width` et le bouton « Largeur » vont toujours jusqu'au bord.
+- **Au téléphone, la barre tient sur une ligne**, « Lecture mesurée » sous le titre et toujours à l'écran : elle passait
+  à la ligne, 95 px de haut à 390 px de large. Sous 360 px, « ⋯ » y passe encore.
+
+### Fixed
+
+- **Une image ne se ré-ajustait pas quand son cadre changeait de taille** : elle gardait celle de l'ouverture.
+
 ## [0.1.188] — 2026-12-03
 
 ### Added

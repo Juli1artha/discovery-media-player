@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright © 2026 3D Discovery
 import { describe, it, expect } from "vitest";
-import {
+import { LARGEUR_DE_LECTURE, plafondDeLecture, 
   CURRENT_PAGE_MARGIN,
   DEFAULT_ASPECT,
   MAX_ZOOM,
@@ -559,5 +559,32 @@ describe("⚠️ ajustementInitial — ce que `?fit=` décide à l'ouverture (#5
     expect(ajustementInitial("auto", NaN, 21)).toBe("largeur");
     expect(ajustementInitial("auto", 0, 21)).toBe("largeur");
     expect(ajustementInitial("auto", NaN, 0)).toBe("largeur");
+  });
+});
+
+describe("la largeur de lecture et la respiration (17/12/2026)", () => {
+  const large = { containerWidth: 1589, containerHeight: 667, aspect: 1.414 };
+  it("plafonne la largeur au zoom 1, et le zoom la dépasse", () => {
+    expect(fitWidth({ ...large, largeurMax: LARGEUR_DE_LECTURE })).toBe(1100);
+    expect(fitWidth({ ...large, largeurMax: LARGEUR_DE_LECTURE, zoom: 2 })).toBe(2200);
+  });
+  it("sans plafond, ou dans un cadre plus étroit : la largeur du cadre, comme avant", () => {
+    expect(fitWidth(large)).toBe(1589);
+    expect(fitWidth({ ...large, containerWidth: 800, largeurMax: LARGEUR_DE_LECTURE })).toBe(800);
+  });
+  it("ne touche pas la page entière", () => {
+    const page = { ...large, aspect: 0.5625, ajustement: "page" as const };
+    expect(fitWidth({ ...page, largeurMax: 300 })).toBe(fitWidth(page));
+  });
+  it("la respiration se règle ; absente, c'est 28", () => {
+    const page = { ...large, aspect: 0.5625, ajustement: "page" as const };
+    expect(Math.round(fitWidth(page) * 0.5625)).toBe(667 - 28);
+    expect(Math.round(fitWidth({ ...page, respiration: 16 }) * 0.5625)).toBe(667 - 16);
+  });
+  it("seul `auto` plafonne, et seulement quand il choisit la largeur", () => {
+    expect(plafondDeLecture("auto", "largeur")).toBe(1100);
+    expect(plafondDeLecture("auto", "page")).toBeUndefined();
+    expect(plafondDeLecture("width", "largeur")).toBeUndefined();
+    expect(plafondDeLecture("", "largeur")).toBeUndefined();
   });
 });
