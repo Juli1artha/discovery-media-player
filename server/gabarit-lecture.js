@@ -68,6 +68,20 @@ function reglagesLecture(q) {
     primaryLabel: libelle(q.primaryLabel, 40),
     secondaryLabel: libelle(q.secondaryLabel, 40),
     subtitle: libelle(q.subtitle, 80),
+    // CE QUE L'HÔTE PREND À SA CHARGE (0.1.190, étude « Sans attente » d'un hôte, 17/12/2026). Tout est facultatif et
+    // ne vaut que pour une valeur exacte : une adresse sans ces paramètres est servie comme avant.
+    //   theme=dark      l'ambiance sombre — la barre et le fond, jamais le document ;
+    //   intro=0         aucun écran de marque pendant le chargement : l'hôte montre déjà quelque chose ;
+    //   arrows=host     pas de flèches latérales : l'hôte porte les siennes (le clavier, lui, reste) ;
+    //   close=host      pas de croix dans la barre : l'hôte a son « Fermer » ;
+    //   prepare=1       chargé d'avance, rien n'est mesuré avant le message `show` (dans un cadre seulement) ;
+    //   variant=display une version d'affichage d'une image, l'original au zoom et au téléchargement.
+    theme: q.theme === "dark" ? "dark" : "",
+    intro: String(q.intro ?? "") !== "0",
+    arrows: q.arrows === "host" ? "host" : "",
+    close: q.close === "host" ? "host" : "",
+    prepare: String(q.prepare ?? "") === "1",
+    variant: q.variant === "display" ? "display" : "",
   };
 }
 
@@ -142,9 +156,10 @@ function barreLecture(o) {
     else if (a.place === "secondary") { enBarre.push(element(a.id, "gbtn gsec", a.label)); auMenu.push(`<button type=button class="g-act g-mob" data-t=${ID_ELEMENT[a.id]}>${esc(a.label)}</button>`); }
     else { enReserve.push(element(a.id, "dl", LIBELLES[a.id])); auMenu.push(`<button type=button class=g-act data-t=${ID_ELEMENT[a.id]}>${esc(a.label)}</button>`); }
   }
+  // ⚠️ `close=host` NE RETIRE QUE LA CROIX D'UN CADRE : en aperçu, « Fermer » est celle de la page elle-même.
   const retour = o.preview
     ? `<button type=button class=ic id=closeBtn title="Fermer" aria-label="Fermer">${I.retour}</button>`
-    : o.embed ? `<button type=button class="ic barx" id=embedCloseBtn title="Fermer" aria-label="Fermer">${I.retour}</button>` : "";
+    : o.embed && r.close !== "host" ? `<button type=button class="ic barx" id=embedCloseBtn title="Fermer" aria-label="Fermer">${I.retour}</button>` : "";
   // Le sous-titre et la rangée d'onglets existent toujours, vides s'il le faut : l'hôte peut les remplir
   // ensuite par `chrome` (#596), sans que la page ait à inventer leur place.
   const sousTitre = `<span class=gsub id=gSub${r.subtitle ? "" : " hidden"}>${esc(r.subtitle)}</span>`;
@@ -363,6 +378,50 @@ const LECTURE_CSS = `
   .gtoc-titre{flex:1;min-width:0}
   .gtoc-p{flex:none;color:#5d6470;font-size:12px;font-variant-numeric:tabular-nums}
   .gtoc-msg{padding:10px 14px;color:#5d6470;font-size:13px}
+  /* UNE IMAGE N'A NI PAGES NI LARGEUR (0.1.190). « Page 1 / 1 » ne dit rien, et « Largeur » agrandit ce que le zoom
+     agrandit déjà : la pastille ne garde que le zoom. Sur une image, l'hôte dit lui-même où l'on en est (subtitle). */
+  body.g-lecture.g-image #pg,body.g-lecture.g-image #fitBtn,body.g-lecture.g-image .gpill .gsep{display:none}
+  /* L'HÔTE PORTE SES FLÈCHES (arrows=host) : les nôtres n'apparaissent jamais, même au survol. Le clavier, lui, reste. */
+  body.g-fleches-hote .navp{display:none!important}
+  /* SANS ÉCRAN DE MARQUE (intro=0) : le chargement est la couleur du fond, rien d'autre — l'hôte montre déjà
+     le document qui arrive. Un échec, lui, se dit toujours, avec « Réessayer ». */
+  body.g-sans-intro #load{background:var(--bg)}
+  body.g-sans-intro:not([data-echec]) #load .lbox{visibility:hidden}
+  /* L'AMBIANCE SOMBRE (theme=dark). La barre et le fond, jamais le document : un plan reste sur son blanc.
+     Encres : #eef0f3 sur #17191e = 15,6:1 ; #aab0bb sur #17191e = 8,3:1, sur #22252b = 7,3:1. Rien sous 4,5:1. */
+  body.g-lecture.g-sombre{--bg:#0f1114;--bar:#17191e;color:#eef0f3;color-scheme:dark}
+  body.g-sombre .gbar{border-bottom-color:#2a2d34;color:#eef0f3}
+  body.g-sombre .gtitre b,body.g-sombre .gpill .pg,body.g-sombre .gfit,body.g-sombre .gpill .zoom button{color:#eef0f3}
+  body.g-sombre .gsub,body.g-sombre .gfind>svg,body.g-sombre .gfindn,body.g-sombre .gtoc-p,body.g-sombre .gtoc-msg,body.g-sombre .gtoc-e.sans{color:#aab0bb}
+  body.g-sombre .gbar .ic,body.g-sombre .gpill .ic{color:#eef0f3}
+  body.g-sombre .gbar .ic:hover,body.g-sombre .gpill .ic:hover,body.g-sombre .gpill .pg:hover,body.g-sombre .gpill .zoom button:hover,body.g-sombre .gsec:hover,body.g-sombre .navp:hover{background:#262a31;color:#eef0f3}
+  body.g-sombre .gbar .ic:focus-visible,body.g-sombre .gpill button:focus-visible,body.g-sombre .gbtn:focus-visible,body.g-sombre .navp:focus-visible,body.g-sombre .gtoc-e:focus-visible{outline-color:#eef0f3}
+  body.g-sombre .gprim{background:#eef0f3;color:#17191e;border-color:#eef0f3}
+  body.g-sombre .gprim:hover{background:#d6d9df}
+  body.g-sombre .gsec{color:#eef0f3;border-color:#3a3f48}
+  body.g-sombre .gtabs,body.g-sombre .gfit,body.g-sombre .gbar .lgl-pill,body.g-sombre .gapropos .lgl-pill{background:#22252b}
+  body.g-sombre .gtab{color:#aab0bb}
+  body.g-sombre .gtab:hover{color:#eef0f3}
+  body.g-sombre .gtab.on{background:#2f333b;color:#eef0f3;box-shadow:none}
+  body.g-sombre .gfit:hover,body.g-sombre .gbar .lgl-pill:hover,body.g-sombre .gbar .lgl[open] .lgl-pill,body.g-sombre .gapropos .lgl-pill:hover,body.g-sombre .gapropos .lgl[open] .lgl-pill{background:#2f333b}
+  body.g-sombre .gbar .lgl-pill,body.g-sombre .gapropos .lgl-pill{color:#eef0f3}
+  body.g-sombre .gbar .lgl a:hover,body.g-sombre .gapropos .lgl a:hover{color:#fff}
+  body.g-sombre .gsep,body.g-sombre .gprog{background:#2a2d34}
+  body.g-sombre .gprog i{background:#eef0f3}
+  body.g-sombre .gpill,body.g-sombre .navp,body.g-sombre .barmenu,body.g-sombre .gbar .lgl-panel,body.g-sombre .gfind,body.g-sombre .gtoc,body.g-sombre .vign{background:#17191e;color:#eef0f3}
+  body.g-sombre .gpill .pgin{background:#22252b;color:#eef0f3;border-color:#3a3f48}
+  body.g-sombre .barmenu button{color:#eef0f3}
+  body.g-sombre .barmenu button:hover,body.g-sombre .gtoc-e:hover{background:#262a31}
+  body.g-sombre .gapropos{border-top-color:#2a2d34}
+  body.g-sombre .gapropos .lgl-panel,body.g-sombre .vg{background:#22252b;color:#eef0f3}
+  body.g-sombre .gfind input{color:#eef0f3}
+  body.g-sombre .gfind input::placeholder{color:#aab0bb}
+  body.g-sombre .gfindn.vide{color:#ff9b9b}
+  body.g-sombre .gtoc,body.g-sombre .vign{border-right-color:#2a2d34}
+  body.g-sombre .gtoc-t{border-bottom-color:#2a2d34}
+  body.g-sombre .gtoc-e.on{background:#2f333b}
+  body.g-sombre .vg.on{border-color:#eef0f3}
+  body.g-sombre #load .lpct{color:#aab0bb}
 `;
 
 module.exports = { reglagesLecture, barreLecture, actionsDeLecture, contactDuLien, mailtoContact, sommaireHtml, LECTURE_CSS };
