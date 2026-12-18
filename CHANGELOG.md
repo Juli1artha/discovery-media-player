@@ -12,6 +12,8 @@ the notes there are this file's section for that version.
 
 ## [Unreleased]
 
+## [0.1.191] — 2026-12-19
+
 ### Added
 
 - **Le plein écran tenu par l'hôte (`fullscreen=host`, message `fullscreen`, capacité `reading-host-fullscreen`).** Dans un
@@ -8226,7 +8228,8 @@ its own.
 - `branding.forKey` dropped the `name` it promised — the fallback shown when a logo fails to
   load. It now reaches the page as the image's alternative text.
 
-[Unreleased]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.190...HEAD
+[Unreleased]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.191...HEAD
+[0.1.191]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.190...v0.1.191
 [0.1.190]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.189...v0.1.190
 [0.1.189]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.188...v0.1.189
 [0.1.188]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.187...v0.1.188
