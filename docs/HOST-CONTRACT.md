@@ -41,7 +41,7 @@ need.
   "contract": 1,
   "version": "<the running version>",
   "runtime": { "node": "<what this instance runs on>", "nodeRequired": ">=22.13.0" },
-  "capabilities": ["docshare", "presentations", "embed-denied", "host-fetch", "brand-reference", "host-auth", "host-share", "host-mail", "retention", "link-protection", "start-page", "fit", "reading-layout", "host-chrome", "reading-contact", "reading-search", "reading-outline", "reading-live-panel", "reading-siblings", "present-attach", "host-sessions-batch"],
+  "capabilities": ["docshare", "presentations", "embed-denied", "host-fetch", "brand-reference", "host-auth", "host-share", "host-mail", "retention", "link-protection", "start-page", "fit", "reading-layout", "host-chrome", "reading-contact", "reading-search", "reading-outline", "reading-live-panel", "reading-siblings", "reading-prepare", "reading-theme", "reading-host-controls", "display-variant", "present-attach", "host-sessions-batch"],
   "frameAncestors": ["'self'", "https://*.vercel.app", "https://app.example.com"],
   "separateIssuer": true,
   "internalStrict": true,
@@ -927,6 +927,8 @@ Four requirements, in order of what they cost when missed:
 3. **Accept a server-to-server call.** A tracked link is opened by someone with no session on your
    side. Authenticate the player with the shared secret in the `x-player-fetch-secret` **header** —
    header only, never a query string: logs keep URLs.
+   A request may also carry **`x-player-variant: display`** (a page opened with `variant=display`):
+   you may answer with a lighter rendition of the same document, or ignore it. Never with another document.
 4. ⚠️ **Never sign a path supplied by the client.** The first three are about transport; this one
    is about what you transport, and it is the only one whose omission does not degrade the
    experience but **opens your data**.
@@ -1048,7 +1050,7 @@ is a contract in two copies, and the day it changes only one of them knows.
 `present-attach-failed {slug, reason}` · `present-request` · `host-action {id}` · `page {page, total}` · `sibling {direction}`
 
 **host → player:** `handover-done` · `present-attach {slug, control}` ·
-`chrome {subtitle?, tabs?, activeTab?, actions?, presenter?, siblings?}`
+`chrome {subtitle?, tabs?, activeTab?, actions?, presenter?, siblings?}` · `show`
 
 ### Declaring the reading bar (`chrome`, `host-action`, `page`)
 
@@ -1098,6 +1100,39 @@ something of the host's (a side panel), and the reader's current page.
   **`sibling {direction}`** instead of stopping; a single-page document gets its side arrows too. The host opens the
   other document, as for a tab. Nothing is sent for a held key, nor more than once a second, nor while a
   presentation is live unless `presenter` names `switch`. Without `siblings`, the arrows stop at both ends, as before.
+
+### What the host already shows
+
+For a host that shows a whole folder in its own reader: it has its own list, its own arrows, its own "Fermer" and its own
+picture of the document while it loads. Each setting below is a **display setting** read from the address of a
+`?gabarit=lecture` page, grants nothing, and does nothing unless its value is exactly the one written here. Without
+them, the page is served exactly as before.
+
+- **`theme=dark`** (capability **`reading-theme`**): the bar, the menu, the pill and the background turn dark. **The
+  document is never recoloured**: a plan stays on its white. Full screen was already dark and stays so.
+- **`arrows=host`** (capability **`reading-host-controls`**): no side arrows, ever — the host draws its own. The keyboard
+  is unchanged: `←` / `→` still turn pages, then send `sibling` at the ends.
+- **`close=host`** (same capability): no close button in the bar of a framed page — the host has its own. `Escape` still
+  sends `close`. The internal preview keeps its own "Fermer": it closes the page, not a frame.
+- **`intro=0`** (same capability): no brand screen while the document loads — neither the animated intro nor the
+  logo — only the background colour. A failure is still said, with "Réessayer".
+- **`prepare=1`** (capability **`reading-prepare`**): for a frame loaded **ahead of time**, before the reader asks for
+  it. The page loads, announces `embed-ready`, draws the document and sends `page`, but **nothing is measured** — no
+  `open`, no second, no page — until the host sends **`show`**, which it does once the frame is actually on screen.
+  Only in a frame and on a tracked link: opened on its own, the page ignores the parameter (it would never receive
+  `show`, and would count nothing without anyone knowing). `show` is heard at any time, even before the document has
+  finished loading. A frame that is prepared and never shown leaves no trace in the statistics.
+- **`variant=display`** (capability **`display-variant`**): for an image, the page first asks for a **display version**
+  — `file=1&variant=display` — and the player relays the request to your file route with the header
+  **`x-player-variant: display`** (only to `PLAYER_HOST_FETCH_BASE`, never to a third-party storage). Serve a lighter
+  rendition of the same document (say 2,560 px, WebP), or ignore the header and serve the original: both work, and an
+  error falls back to the original. The original comes back as soon as the reader zooms in — the display version stays
+  on screen until it has loaded — and "Télécharger" always gives the original. The display version passes through the
+  **same door** as the file: same link, same checks, same refusal.
+
+On an image, in the `lecture` layout, the pill no longer shows "Page 1 / 1" nor "Page entière / Largeur" (zoom only):
+an image has no pages, and the zoom already enlarges it. A host that shows a folder says where the reader is with
+`subtitle` ("5 / 17").
 
 ### Starting a presentation from the host (`present-attach`)
 

@@ -95,7 +95,14 @@ function viewerHtml(share, nonce, logoUrl, pitch) {
   // « Contacter » (#608) : l'expéditeur d'un lien tracé ouvert seul — jamais sur un re-partage, en aperçu ni dans un cadre.
   const adresseContact = lecture ? contactDuLien(share, { preview, embedded }) : null;
   const contactHref = adresseContact ? mailtoContact(adresseContact, share.doc_title || share.file_name || "") : null;
-  const cfg = jsonPourScript({ lecture: !!lecture, actions: lecture ? actionsDeLecture(lecture, { preview, allowDownload: share.allow_download !== false, contact: contactHref }) : [], subtitle: lecture ? lecture.subtitle : "", page: Math.max(1, Math.trunc(Number(share.page_depart) || 1)), fit: String(share.fit || ""), brand: PLAYER.branding.name, slug: preview ? "" : share.slug, fileUrl, fileName: share.file_name || "", pdfjs: PDFJS, pdfjsWorker: PDFJS_WORKER, title, preview, embed, embedded, bot: botOn, botGuided: !preview && !!share.bot_enabled && share.bot_guided !== false, botAv: (!preview && share.bot_enabled && share.bot_avatar) || "", botName: (!preview && share.bot_enabled && share.bot_name) || "", botGreet: (!preview && share.bot_enabled && share.bot_greeting) || "", botGreetDoc: (!preview && share.bot_enabled && share.bot_greeting_doc) || "", dl: share.allow_download !== false, autoPresent: !!share.auto_present, botAnim: share.bot_page_anim !== false, botVoice: !preview && !!share.bot_enabled && voixProposable(), vIcOn: ICONS.sound, vIcOff: ICONS.mute, kStyle: (!preview && share.bot_enabled && share.bot_karaoke) || "classic", vLayout: (!preview && share.bot_enabled && share.video_layout) || "", vClips: !preview && !!share.bot_vclips, botVAv: (!preview && share.bot_enabled && share.bot_vphoto) || "", resumeSlug: preview ? (share.resume_slug || "") : "", supaUrl: preview ? (share.supa_url || "") : "", supaKey: preview ? (share.supa_key || "") : "", internal: preview && share.internal_email ? { email: share.internal_email, name: share.presenter_name || "", docId: share.doc_id || "", it: share.internal_token || "" } : null, present: preview ? { url: share.raw_url || "", name: share.file_name || "", title: share.doc_title || "", docId: share.doc_id || "", by: share.presenter_name || "", email: share.internal_email || "", av: share.presenter_avatar || "" } : null });
+  // ⚠️ LA MESURE N'ATTEND QUE DANS UN CADRE, SUR UN LIEN TRACÉ. Une page ouverte seule avec `prepare=1` ne recevrait
+  // jamais `show` : elle ne compterait rien, sans que personne le sache. Hors cadre, le paramètre ne fait rien.
+  const preparer = !!(lecture && lecture.prepare && embedded && mesure);
+  // La version d'affichage passe par la même porte que le fichier (même lien, même contrôle) : seule l'adresse change.
+  const affichage = lecture && lecture.variant === "display" && !preview ? `${fileUrl}&variant=display` : "";
+  const sansIntro = !!(lecture && !lecture.intro);
+  const classes = lecture ? ["g-lecture", lecture.theme === "dark" ? "g-sombre" : "", lecture.arrows === "host" ? "g-fleches-hote" : "", sansIntro ? "g-sans-intro" : ""].filter(Boolean).join(" ") : "";
+  const cfg = jsonPourScript({ preparer, affichage, lecture: !!lecture, actions: lecture ? actionsDeLecture(lecture, { preview, allowDownload: share.allow_download !== false, contact: contactHref }) : [], subtitle: lecture ? lecture.subtitle : "", page: Math.max(1, Math.trunc(Number(share.page_depart) || 1)), fit: String(share.fit || ""), brand: PLAYER.branding.name, slug: preview ? "" : share.slug, fileUrl, fileName: share.file_name || "", pdfjs: PDFJS, pdfjsWorker: PDFJS_WORKER, title, preview, embed, embedded, bot: botOn, botGuided: !preview && !!share.bot_enabled && share.bot_guided !== false, botAv: (!preview && share.bot_enabled && share.bot_avatar) || "", botName: (!preview && share.bot_enabled && share.bot_name) || "", botGreet: (!preview && share.bot_enabled && share.bot_greeting) || "", botGreetDoc: (!preview && share.bot_enabled && share.bot_greeting_doc) || "", dl: share.allow_download !== false, autoPresent: !!share.auto_present, botAnim: share.bot_page_anim !== false, botVoice: !preview && !!share.bot_enabled && voixProposable(), vIcOn: ICONS.sound, vIcOff: ICONS.mute, kStyle: (!preview && share.bot_enabled && share.bot_karaoke) || "classic", vLayout: (!preview && share.bot_enabled && share.video_layout) || "", vClips: !preview && !!share.bot_vclips, botVAv: (!preview && share.bot_enabled && share.bot_vphoto) || "", resumeSlug: preview ? (share.resume_slug || "") : "", supaUrl: preview ? (share.supa_url || "") : "", supaKey: preview ? (share.supa_key || "") : "", internal: preview && share.internal_email ? { email: share.internal_email, name: share.presenter_name || "", docId: share.doc_id || "", it: share.internal_token || "" } : null, present: preview ? { url: share.raw_url || "", name: share.file_name || "", title: share.doc_title || "", docId: share.doc_id || "", by: share.presenter_name || "", email: share.internal_email || "", av: share.presenter_avatar || "" } : null });
   return `<!doctype html><html lang=fr><head><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1,maximum-scale=3,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name=robots content="noindex,nofollow">
@@ -297,7 +304,7 @@ ${LEGAL_CSS}
   ${preview ? MAP_CSS : ""}
   ${botOn ? BOT_CSS : ""}
 </style></head>
-<body${lecture ? " class=g-lecture" : ""}>
+<body${classes ? ` class="${classes}"` : ""}>
   ${lecture ? barreLecture({ reglages: lecture, preview, embed, title, fileUrl, allowDownload: share.allow_download !== false, isTest: !!share.is_test, liveBar: preview ? LIVE_BAR : "", legalHtml: piedLegal, tracked: mesure, contactHref, recherche: true }) : `
   <div class=bar>${embed ? '<button class="ic barx" id=embedCloseBtn title=Fermer aria-label=Fermer><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>' : ""}<b>${title}</b>${share.is_test ? '<span class=testchip>\ud83c\udfad Répétition — session de test</span>' : ""}<span class=sp></span><button type=button class=pg id=pg title="Aller à une page" aria-label="Aller à une page"></button>
     ${preview ? LIVE_BAR : ""}
@@ -353,7 +360,7 @@ ${LEGAL_CSS}
     <div class=lmain>${lecture ? sommaireHtml() : ""}
       <div class=scroll id=scroll tabindex=0 role=region aria-label="Document">
         <div id=pages></div>
-        <div id=load class="${brandDark ? "ldark" : ""}${brandLogo ? "" : " has-intro"}">${brandLogo || !PLAYER.branding.loaderName ? "" : `<div class=lintro id=lintro data-theme="${brandDark ? "dark" : "light"}"><div class=lword>${esc(PLAYER.branding.loaderName)}</div></div>`}<div class=lbox>${brandLogo ? `<img class=lbrand src="${brandLogo}" alt="${brandName}">${PLAYER.branding.poweredBy ? `<div class=lpowered>Powered by ${esc(PLAYER.branding.poweredBy)}</div>` : ""}` : ""}<div class="lbar idle" id=lbar><i id=lbarFill></i></div><div class=lpct id=lpct>Chargement…</div></div></div>
+        <div id=load class="${brandDark && !sansIntro ? "ldark" : ""}${brandLogo || sansIntro ? "" : " has-intro"}">${brandLogo || sansIntro || !PLAYER.branding.loaderName ? "" : `<div class=lintro id=lintro data-theme="${brandDark ? "dark" : "light"}"><div class=lword>${esc(PLAYER.branding.loaderName)}</div></div>`}<div class=lbox>${brandLogo && !sansIntro ? `<img class=lbrand src="${brandLogo}" alt="${brandName}">${PLAYER.branding.poweredBy ? `<div class=lpowered>Powered by ${esc(PLAYER.branding.poweredBy)}</div>` : ""}` : ""}<div class="lbar idle" id=lbar><i id=lbarFill></i></div><div class=lpct id=lpct>Chargement…</div></div></div>
       </div>
       ${share.bot_enabled ? `<button class="op-arrow op-prev" id=opPrev title="Page précédente" aria-label="Page précédente">${ICONS.prev}</button><button class="op-arrow op-next" id=opNext title="Page suivante" aria-label="Page suivante">${ICONS.next}</button><div class=dcap id=dcap><span class=dcap-av>${share.bot_avatar ? `<img src="${esc(share.bot_avatar)}" alt="">` : esc(String(share.bot_name || "◆").trim().charAt(0).toUpperCase())}</span><div class=dcap-body><div id=dcapT></div></div></div><div class=dkov id=dkov><div class=dkov-card><button class=dkov-big id=dkovBig aria-label="Reprendre la présentation">${ICONS.play}</button><div class=dkov-opts id=dkovOpts></div></div></div><div class=rateov id=rateov><div class=rate-card role=dialog aria-modal=true aria-label="Votre avis sur la présentation"><button class=rate-x id=rateX aria-label=Fermer>${ICONS.close}</button><b>Votre avis compte</b><p>Comment avez-vous trouvé cette présentation ?</p><div class=rate-stars id=rateStars></div><span class=rate-thx>Merci pour votre retour \ud83d\ude4f</span></div></div><div class=qov id=qov><div class=qov-card id=qovCard></div></div><div class=byeov id=byeov><div class=bye-card><span class=bye-av>${share.bot_avatar ? `<img src="${esc(share.bot_avatar)}" alt="">` : esc(String(share.bot_name || "◆").trim().charAt(0).toUpperCase())}</span><b id=byeT>Merci !</b><p id=byeS>Et à très bientôt</p></div></div><div class=pgline id=pgline><i id=pglineF></i></div>` : ""}
       ${share.bot_enabled ? "" : `<button type=button class="navp navp-prev" id=navPrev title="Page précédente" aria-label="Page précédente"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button><button type=button class="navp navp-next" id=navNext title="Page suivante" aria-label="Page suivante"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>`}
@@ -364,7 +371,7 @@ ${LEGAL_CSS}
   </div>
   ${PLAYER.branding.poweredBy ? `<div class=brand>Propulsé par ${esc(PLAYER.branding.poweredBy)}</div>` : ""}
   ${lecture ? "" : piedLegal}
-  ${brandLogo || !brandIntroRuntime ? "" : `<script nonce="${nonce}">(${brandIntroRuntime.toString()})();</script>`}
+  ${brandLogo || sansIntro || !brandIntroRuntime ? "" : `<script nonce="${nonce}">(${brandIntroRuntime.toString()})();</script>`}
   <script nonce="${nonce}">${PLAYER_BROWSER_JS}</script>
   ${preview ? `${balise(nonce, TIERS.supa)}
   <script nonce="${nonce}">var LIVECFG=${jsonPourScript({ supaUrl: share.supa_url || "", supaKey: share.supa_key || "", hostAuthKey: cleSessionHote(), liveAuthKey: CLE_SESSION_PLAYER, guestKey: CLE_INVITE })};var GMAPS_KEY=${jsonPourScript((PLAYER.config && PLAYER.config.mapsKey) || "")};${LIVE_JS}
@@ -377,6 +384,25 @@ ${LEGAL_CSS}
     // renvoyé par le stockage). Une image = une page, sans pdf.js.
     var IS_IMG=Player.viewer.isImageDocument(CFG.fileName,CFG.fileUrl);
     var imgSrc='';
+    // La pastille d une image n a que le zoom (feuille du gabarit) : la classe le lui dit des le premier rendu.
+    if(IS_IMG) document.body.classList.add('g-image');
+    // CHARGÉ D AVANCE (prepare=1) : la page se construit, s'annonce et dessine, mais la lecture ne commence qu'au
+    // message show de l hôte — c est lui qui sait quand le document est vraiment devant les yeux.
+    var enPreparation=!!CFG.preparer, lecteurPret=false;
+    // ⚠️ L ÉCOUTE S INSCRIT ICI, PAS AU DÉMARRAGE. start() attend pdf.js : un hôte qui montre le document tout de suite
+    // enverrait show avant qu on l écoute, et la lecture ne serait JAMAIS comptée — la panne la plus silencieuse qui soit.
+    if(enPreparation){
+      var cesserDAttendre=Player.bridge.onHostMessage(function(m){
+        if(m.type!=='show'||!enPreparation) return;
+        enPreparation=false; cesserDAttendre();
+        if(lecteurPret) lancerLaMesure();
+      });
+    }
+    function lancerLaMesure(){
+      T.start();
+      // La page a pu bouger pendant l attente : elle compte à partir d ici, pas avant.
+      if(cur>1) T.setPage(cur);
+    }
     var scrollEl=document.getElementById('scroll'), pagesEl=document.getElementById('pages'), vignIn=document.getElementById('vignIn');
     // Suivi de lecture (temps réel à l'écran par page, page la plus loin atteinte, session) :
     // player/src/tracking.ts — typé et testé, y compris la séparation prospect / aperçu interne.
@@ -456,7 +482,7 @@ ${LEGAL_CSS}
     var DPR_MAX=2;            // au-dela, le gain visuel est nul et le cout quadratique
     var PIXELS_MAX=4e6;       // plafond par canvas : ~4 M pixels = ~16 Mo de tampon
     var onePage=false, soloOffered=false; // mode « une seule page » (présentation guidée) + offre de découverte solo
-    function setCur(p){ if(!p||p===cur)return; cur=p; try{ evincerLoin(p); }catch(e){} T.setPage(p); try{ vignMarquer(p); }catch(e){} try{ if(window.__soloEnd)window.__soloEnd(p); }catch(e){} var pg=document.getElementById('pg'); if(pg&&numPages)pg.textContent='Page '+p+' / '+numPages; syncNav(); signalerPage(p); if(PRES) pushPage(); }
+    function setCur(p){ if(!p||p===cur)return; cur=p; try{ evincerLoin(p); }catch(e){} if(!enPreparation) T.setPage(p); try{ vignMarquer(p); }catch(e){} try{ if(window.__soloEnd)window.__soloEnd(p); }catch(e){} var pg=document.getElementById('pg'); if(pg&&numPages)pg.textContent='Page '+p+' / '+numPages; syncNav(); signalerPage(p); if(PRES) pushPage(); }
     // Bouton « Partager » : re-partage tracé (forward) → crée un lien ENFANT et propose de l'envoyer par email.
     function wireShare(){
       var pop=document.getElementById('pop'), btn=document.getElementById('shareBtn'), err=document.getElementById('shErr');
@@ -901,7 +927,8 @@ ${LEGAL_CSS}
     // la sonde du banc : zéro requête d'actif, zéro erreur, zéro document.)
     function start(){
       // Ouverture journalisée, chrono lancé, écouteurs de visibilité / focus / inactivité posés.
-      T.start();
+      // ⚠️ SAUF D'AVANCE : un document préparé et jamais montré ne doit compter ni ouverture, ni seconde, ni page.
+      lecteurPret=true; if(!enPreparation) lancerLaMesure();
       document.getElementById('zin').addEventListener('click',function(){ setZoom(zoom+0.2); });
       document.getElementById('zout').addEventListener('click',function(){ setZoom(zoom-0.2); });
       document.getElementById('rotL').addEventListener('click',function(){ tournerDe(-1); });
@@ -1000,6 +1027,7 @@ ${LEGAL_CSS}
         fixe:partFixeDuContenu(), fixeDebut:teteFixeDuContenu(),
         zoomAvant:avant, zoomApres:apres });
       zoom=apres; majEtiquetteZoom();
+      if(zoom>1) passerALOriginal();
       // ⚠️ if(pdfDoc) SEUL LAISSAIT LES IMAGES SANS ZOOM. Le commentaire de renderImage annonce que
       // « tout le chrome — loader, zoom, plein ecran… — fonctionne tel quel » : c etait faux pour le
       // zoom, pdfDoc restant nul sur une image. Le defaut passait inapercu tant que le zoom tenait a
@@ -1164,13 +1192,27 @@ ${LEGAL_CSS}
         numPages=1; window.__n=1; T.setPageCount(1);
         firstAspect=(img.naturalHeight||1)/(img.naturalWidth||1);
         var pg=document.getElementById('pg'); if(pg)pg.textContent='Page 1 / 1';
-        imgSrc=CFG.fileUrl;
+        imgSrc=src;
         poserAjustement();
         build();
         try{if(window.PlayerBot)window.PlayerBot.init(VIEWER);}catch(e){}
       };
-      img.onerror=function(){ loadError("Impossible d'afficher ce document."); };
-      img.src=CFG.fileUrl;
+      // ⚠️ SI LA VERSION D'AFFICHAGE MANQUE, L'ORIGINAL : un hôte qui n'en fabrique pas répond par une erreur ou par
+      // l'original lui-même ; dans les deux cas le lecteur doit voir le document, pas un message.
+      img.onerror=function(){ if(src!==CFG.fileUrl){ src=CFG.fileUrl; img.src=src; return; } loadError("Impossible d'afficher ce document."); };
+      var src=CFG.affichage||CFG.fileUrl;
+      img.src=src;
+    }
+    // AU ZOOM, L'ORIGINAL (variant=display). On le charge à côté, puis on change l adresse des images en place : le
+    // navigateur garde la version d affichage à l écran tant que la nouvelle n est pas prête — aucun blanc, aucun saut.
+    var originalDemande=false;
+    function passerALOriginal(){
+      if(originalDemande||!IS_IMG||!CFG.affichage||imgSrc===CFG.fileUrl) return;
+      originalDemande=true;
+      var o=new Image();
+      o.onload=function(){ var avant=imgSrc; imgSrc=CFG.fileUrl; [].slice.call(pagesEl.querySelectorAll('img')).forEach(function(i){ if(i.getAttribute('src')===avant) i.src=imgSrc; }); };
+      o.onerror=function(){ originalDemande=false; };
+      o.src=CFG.fileUrl;
     }
     function render(){
       if(IS_IMG){ renderImage(); return; }

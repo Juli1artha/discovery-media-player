@@ -815,6 +815,17 @@ async function handlerMesure(req, res) {
           // `reading-siblings` : l'hôte dit par `chrome` (`siblings`) qu'il a un document avant ou après celui-ci ; aux deux
           // bouts du document, les flèches et ← / → lui renvoient `sibling` au lieu de s'arrêter.
           "reading-siblings",
+          // `reading-prepare` : `prepare=1` charge le document d'avance dans un cadre ; rien n'est mesuré — ni ouverture, ni
+          // temps, ni page — avant que l'hôte n'envoie `show`.
+          "reading-prepare",
+          // `reading-theme` : `theme=dark` passe la barre et le fond en sombre ; le document, jamais.
+          "reading-theme",
+          // `reading-host-controls` : l'hôte prend à sa charge ce qu'il montre déjà — `arrows=host` (pas de flèches
+          // latérales), `close=host` (pas de croix dans la barre d'un cadre), `intro=0` (aucun écran de marque).
+          "reading-host-controls",
+          // `display-variant` : `variant=display` demande à l'hôte, par l'en-tête `x-player-variant`, une version
+          // d'affichage d'une image ; l'original revient au zoom, et « Télécharger » le donne toujours.
+          "display-variant",
           // `present-attach` : la page du présentateur accepte qu'on lui CONFIE une présentation par le
           // pont (jeton de contrôle en postMessage), et annonce `present-started` / `present-ended`.
           // Sans cette capacité, un hôte enverrait son jeton à une page qui ne l'écoute pas, et
@@ -1285,7 +1296,11 @@ async function handlerMesure(req, res) {
       // pages s'affichent sans télécharger tout le PDF) → affichage bien plus rapide.
       const range = req.headers["range"];
       await relayerSousAdmission(res, async (bornes) => {
-        const r = await PLAYER.storage.fetchFile(share.file_url, { range });
+        // `variant=display` (0.1.190) : l'hôte peut servir une version d'affichage, plus légère, du MÊME document —
+        // derrière la même porte, puisque c'est la même requête. Il ne l'apprend que par un en-tête ; un hôte qui
+        // l'ignore rend l'original, et rien ne change.
+        const variant = q.variant === "display" ? "display" : undefined;
+        const r = await PLAYER.storage.fetchFile(share.file_url, variant ? { range, variant } : { range });
         await relayerFichier(res, r, (type) => dispositionInline(share.file_name, type), bornes);
       });
       return;

@@ -12,6 +12,25 @@ the notes there are this file's section for that version.
 
 ## [Unreleased]
 
+### Added
+
+- **Ce que l'hôte montre déjà, il le dit (gabarit « lecture »).** Pour un hôte qui affiche tout un dossier dans son
+  propre lecteur, quatre réglages d'affichage, additifs : `theme=dark` (capacité `reading-theme`) passe la barre et le
+  fond en sombre, jamais le document ; `arrows=host`, `close=host` et `intro=0` (capacité `reading-host-controls`)
+  retirent les flèches latérales, la croix d'un cadre et l'écran de marque du chargement. Le clavier ne change pas.
+- **Charger d'avance sans compter (`prepare=1`, message `show`, capacité `reading-prepare`).** Un cadre préparé avant que
+  le lecteur ne le demande se charge et se dessine, mais ne mesure rien — ni ouverture, ni temps, ni page — avant que
+  l'hôte n'envoie `show`. Dans un cadre et sur un lien tracé seulement ; `show` est entendu même avant la fin du
+  chargement.
+- **Une version d'affichage pour les images (`variant=display`, capacité `display-variant`).** La page demande d'abord
+  une version allégée ; le player la demande à la route de l'hôte par l'en-tête `x-player-variant: display`. Un hôte qui
+  l'ignore sert l'original, et une erreur y revient. L'original reprend au zoom, et « Télécharger » le donne toujours.
+
+### Changed
+
+- **Une image n'affiche plus « Page 1 / 1 » ni « Page entière / Largeur »** dans le gabarit « lecture » : sa pastille ne
+  garde que le zoom.
+
 ## [0.1.189] — 2026-12-17
 
 ### Added

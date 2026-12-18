@@ -64,6 +64,11 @@ describe("bridge — lecture défensive", () => {
     expect(parseHostMessage({ type: "3dd-doc-close" })).toBeNull();
     expect(parsePlayerMessage({ type: "3dd-doc-handover-done" })).toBeNull();
     expect(parseHostMessage({ type: "3dd-doc-handover-done" })).toEqual({ type: "handover-done" });
+    // 0.1.190 : `show` dit qu'un document chargé d'avance est devant les yeux. Dans le sens de l'hôte seulement —
+    // le player n'a aucune raison de l'émettre, et le lire de lui serait laisser une page se déclarer vue elle-même.
+    expect(parseHostMessage({ type: "3dd-doc-show" })).toEqual({ type: "show" });
+    expect(parsePlayerMessage({ type: "3dd-doc-show" })).toBeNull();
+    expect(toWire({ type: "show" })).toEqual({ type: "3dd-doc-show" });
   });
 });
 

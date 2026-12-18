@@ -345,7 +345,7 @@ const MAX_REDIRECTIONS = 5;
  */
 const DELAI_MAX_MS = 60_000;
 
-async function fetchAllowedFile(url, { range } = {}, { origins, hostBase, root, secret } = {}) {
+async function fetchAllowedFile(url, { range, variant } = {}, { origins, hostBase, root, secret } = {}) {
   if (!isAllowedStorageUrl(url, origins || [], hostBase, root)) return null;
   const local = root && resolveLocal(url, root);
   if (local) return readLocal(local, range);
@@ -360,6 +360,9 @@ async function fetchAllowedFile(url, { range } = {}, { origins, hostBase, root, 
     if (range) headers.range = range;
     // Recalculé à chaque tour : c'est CE saut-ci qui doit être sous la route de l'hôte.
     if (isHostFetchUrl(cible, hostBase) && secret) headers["x-player-fetch-secret"] = secret;
+    // La version d'affichage ne se demande qu'à la route de l'HÔTE : un stockage tiers n'a rien à en faire, et
+    // l'en-tête ne lui apprendrait que la façon dont on lit le document.
+    if (variant === "display" && isHostFetchUrl(cible, hostBase)) headers["x-player-variant"] = "display";
 
     // Un amont qui ne répond jamais immobiliserait la requête et ses ressources indéfiniment.
     // Le délai est large — un gros document met du temps — mais il borne l'OPÉRATION ENTIÈRE, pas

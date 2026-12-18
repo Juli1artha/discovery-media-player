@@ -109,6 +109,9 @@ export type PresenterGesture = "start" | "switch" | "invite" | "handover";
 /** Messages émis par l'application hôte vers le player. */
 export type HostMessage =
   | { type: "handover-done" }
+  // 0.1.190 — un document chargé d'avance (`prepare=1`) est maintenant devant les yeux : la lecture commence ici.
+  // Sans `prepare=1`, il ne fait rien — la lecture a commencé au chargement, comme toujours.
+  | { type: "show" }
   // L'hôte a démarré côté serveur (`present-start` avec la session du membre) et confie la conduite
   // à la visionneuse. `control` est le jeton rendu par `present-start` ou `present-reclaim`.
   | { type: "present-attach"; slug: string; control: string }
@@ -132,7 +135,7 @@ const FORMES_PLAYER = new Map<string, readonly Champ[]>([
   ["host-action", ["id"]],
 ]);
 const FORMES_HOTE = new Map<string, readonly Champ[]>([
-  ["handover-done", []],
+  ["handover-done", []], ["show", []],
   ["present-attach", ["slug", "control"]],
 ]);
 
