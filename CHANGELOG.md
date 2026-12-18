@@ -12,7 +12,11 @@ the notes there are this file's section for that version.
 
 ## [Unreleased]
 
-## [0.1.191] — 2026-12-19
+## [0.1.191] — 2026-12-18
+
+Second train of the day, by the maintainer's decision: outside the one-per-day pace of
+[`docs/RELEASING.md`](docs/RELEASING.md), and none of its three exceptions. Said here rather than left for a reader of
+the releases page to notice.
 
 ### Added
 
