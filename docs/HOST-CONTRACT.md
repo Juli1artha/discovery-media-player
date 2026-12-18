@@ -927,7 +927,7 @@ Four requirements, in order of what they cost when missed:
 3. **Accept a server-to-server call.** A tracked link is opened by someone with no session on your
    side. Authenticate the player with the shared secret in the `x-player-fetch-secret` **header** —
    header only, never a query string: logs keep URLs.
-   Since 0.1.190, a request may also carry **`x-player-variant: display`** (a page opened with `variant=display`):
+   A request may also carry **`x-player-variant: display`** (a page opened with `variant=display`):
    you may answer with a lighter rendition of the same document, or ignore it. Never with another document.
 4. ⚠️ **Never sign a path supplied by the client.** The first three are about transport; this one
    is about what you transport, and it is the only one whose omission does not degrade the
@@ -1101,7 +1101,7 @@ something of the host's (a side panel), and the reader's current page.
   other document, as for a tab. Nothing is sent for a held key, nor more than once a second, nor while a
   presentation is live unless `presenter` names `switch`. Without `siblings`, the arrows stop at both ends, as before.
 
-### What the host already shows (0.1.190)
+### What the host already shows
 
 For a host that shows a whole folder in its own reader: it has its own list, its own arrows, its own "Fermer" and its own
 picture of the document while it loads. Each setting below is a **display setting** read from the address of a
