@@ -310,12 +310,85 @@ describe("le fichier : la variante ne va qu'à la route de l'hôte", () => {
   });
 });
 
+// ── 0.1.191 — le plein écran tenu par l'hôte, et l'ambiance changée sans recharger ──────────────────────────────────
+/** Les messages reçus par l'hôte depuis la page, lus sur le fil. */
+async function recusParLHote(geste) {
+  const recus = [];
+  const ecoute = (e) => { if (e.data && typeof e.data.type === "string") recus.push(e.data.type); };
+  hote.addEventListener("message", ecoute);
+  await geste();
+  await vider(40);
+  hote.removeEventListener("message", ecoute);
+  return recus;
+}
+const touche = (key, o = {}) => document.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, ...o }));
+
+describe("`fullscreen=host` — le plein écran est à l'hôte", () => {
+  it("la valeur exacte, et rien d'autre", () => {
+    expect(reglagesLecture({ gabarit: "lecture", fullscreen: "host" }).fullscreen).toBe("host");
+    for (const v of ["Host", "1", "true", ""]) expect(reglagesLecture({ gabarit: "lecture", fullscreen: v }).fullscreen).toBe("");
+  });
+  it("dans un cadre seulement : hors cadre, il n'y a pas d'hôte à qui le demander", () => {
+    expect(cfgDe(rendre(lien({ fullscreen: "host" }))).fsHote).toBe(true);
+    expect(cfgDe(rendre(lien({ fullscreen: "host" }, { embed: false }))).fsHote).toBe(false);
+    expect(cfgDe(rendre(lien({}))).fsHote).toBe(false);
+  });
+  it("F et « Plein écran » demandent le plein écran à l'hôte ; le cadre n'y passe jamais lui-même", async () => {
+    await monter(lien({ fullscreen: "host" }));
+    let demandes = 0;
+    document.documentElement.requestFullscreen = () => { demandes += 1; return Promise.resolve(); };
+    expect(await recusParLHote(() => touche("f"))).toContain("3dd-doc-fullscreen");
+    expect(await recusParLHote(() => document.getElementById("fs").click())).toContain("3dd-doc-fullscreen");
+    expect(demandes).toBe(0);
+  });
+  it("⚠️ ⌘F reste la recherche, une touche tenue ne répète rien, et F dans un champ reste une lettre", async () => {
+    await monter(lien({ fullscreen: "host" }));
+    expect(await recusParLHote(() => touche("f", { metaKey: true }))).not.toContain("3dd-doc-fullscreen");
+    expect(await recusParLHote(() => touche("f", { repeat: true }))).not.toContain("3dd-doc-fullscreen");
+    const champ = document.createElement("input");
+    document.body.appendChild(champ);
+    expect(await recusParLHote(() => champ.dispatchEvent(new window.KeyboardEvent("keydown", { key: "f", bubbles: true })))).not.toContain("3dd-doc-fullscreen");
+  });
+  it("sans le réglage : F ne dit rien à l'hôte, et le bouton garde le plein écran du cadre", async () => {
+    await monter(lien({}));
+    let demandes = 0;
+    document.documentElement.requestFullscreen = () => { demandes += 1; return Promise.resolve(); };
+    expect(await recusParLHote(() => touche("f"))).not.toContain("3dd-doc-fullscreen");
+    expect(await recusParLHote(() => document.getElementById("fs").click())).not.toContain("3dd-doc-fullscreen");
+    expect(demandes).toBe(1);
+  });
+});
+
+describe("le message `theme` — l'ambiance change en place", () => {
+  it("sombre puis clair, sans recharger : la classe suit, le document reste", async () => {
+    await monter(lien({}));
+    const avant = document.getElementById("pages");
+    await envoyer({ type: "theme", theme: "dark" });
+    expect(document.body.classList.contains("g-sombre")).toBe(true);
+    await envoyer({ type: "theme", theme: "light" });
+    expect(document.body.classList.contains("g-sombre")).toBe(false);
+    expect(document.getElementById("pages")).toBe(avant);
+  });
+  it("une ambiance inconnue est un message mal formé : rien ne change", async () => {
+    await monter(lien({ theme: "dark" }));
+    window.dispatchEvent(new window.MessageEvent("message", { data: { type: "3dd-doc-theme", theme: "sepia" }, source: hote }));
+    await vider();
+    expect(document.body.classList.contains("g-sombre")).toBe(true);
+  });
+  it("⚠️ un `theme` qui ne vient pas du parent ne fait rien", async () => {
+    await monter(lien({}));
+    window.dispatchEvent(new window.MessageEvent("message", { data: toWire({ type: "theme", theme: "dark" }), source: window }));
+    await vider();
+    expect(document.body.classList.contains("g-sombre")).toBe(false);
+  });
+});
+
 describe("le contrat", () => {
   it("`?contract=1` annonce les quatre capacités", async () => {
     player.init(contexteMinimal());
     const res = { statusCode: 0, headers: {}, body: "", setHeader(k, v) { this.headers[k.toLowerCase()] = v; }, end(b) { this.body = String(b == null ? "" : b); } };
     await player.handler({ method: "GET", headers: {}, socket: {}, query: { contract: "1" } }, res);
     const caps = JSON.parse(res.body).capabilities;
-    for (const c of ["reading-prepare", "reading-theme", "reading-host-controls", "display-variant"]) expect(caps).toContain(c);
+    for (const c of ["reading-prepare", "reading-theme", "reading-host-controls", "display-variant", "reading-host-fullscreen", "reading-theme-message"]) expect(caps).toContain(c);
   });
 });

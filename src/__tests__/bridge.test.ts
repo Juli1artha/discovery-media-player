@@ -69,6 +69,15 @@ describe("bridge — lecture défensive", () => {
     expect(parseHostMessage({ type: "3dd-doc-show" })).toEqual({ type: "show" });
     expect(parsePlayerMessage({ type: "3dd-doc-show" })).toBeNull();
     expect(toWire({ type: "show" })).toEqual({ type: "3dd-doc-show" });
+    // 0.1.191 : `theme` va de l'hôte au player, `fullscreen` du player à l'hôte — chacun dans son sens seulement.
+    expect(parseHostMessage({ type: "3dd-doc-theme", theme: "dark" })).toEqual({ type: "theme", theme: "dark" });
+    expect(parseHostMessage({ type: "3dd-doc-theme", theme: "light", html: "<b>" })).toEqual({ type: "theme", theme: "light" });
+    expect(parseHostMessage({ type: "3dd-doc-theme", theme: "sepia" })).toBeNull();
+    expect(parseHostMessage({ type: "3dd-doc-theme" })).toBeNull();
+    expect(parsePlayerMessage({ type: "3dd-doc-theme", theme: "dark" })).toBeNull();
+    expect(toWire({ type: "theme", theme: "dark" })).toEqual({ type: "3dd-doc-theme", theme: "dark" });
+    expect(parsePlayerMessage({ type: "3dd-doc-fullscreen" })).toEqual({ type: "fullscreen" });
+    expect(parseHostMessage({ type: "3dd-doc-fullscreen" })).toBeNull();
   });
 });
 
