@@ -48,8 +48,24 @@ function rendre(share) {
   player.init(contexteMinimal());
   return viewerHtml(share, "n0nce", "", null);
 }
-const cfgDe = (html) => JSON.parse(/var CFG=(\{[\s\S]*?\});\n/.exec(html)[1]);
-const classesDuCorps = (html) => (/<body class="([^"]*)"/.exec(html) || ["", ""])[1].split(" ").filter(Boolean);
+// Découpes par position, sans expression régulière : CodeQL relève à juste titre qu'un motif paresseux sur une page
+// rendue peut devenir quadratique (#658). Une page de test n'en souffrirait pas, mais un motif sûr ne coûte rien.
+/** Le texte entre `debut` et le premier `fin` qui suit, ou "" si l'un manque. */
+function entre(texte, debut, fin) {
+  const i = texte.indexOf(debut);
+  if (i < 0) return "";
+  const j = texte.indexOf(fin, i + debut.length);
+  return j < 0 ? "" : texte.slice(i + debut.length, j);
+}
+const cfgDe = (html) => JSON.parse(entre(html, "var CFG=", ";\n"));
+const classesDuCorps = (html) => entre(html, '<body class="', '"').split(" ").filter(Boolean);
+/** Le contenu de <body>, sans la balise ouvrante ni la fermante. */
+function corpsDe(html) {
+  const ouvre = html.indexOf("<body");
+  const debut = ouvre < 0 ? -1 : html.indexOf(">", ouvre);
+  const fin = html.lastIndexOf("</body>");
+  return debut < 0 ? html : html.slice(debut + 1, fin < 0 ? html.length : fin);
+}
 
 describe("reglagesLecture — ce que l'hôte prend à sa charge", () => {
   it("absent : tout comme avant", () => {
@@ -172,7 +188,7 @@ function doublureImage(echoue) {
 async function monter(share, { pdfLent = false, avantChargement = null, echoue = () => false } = {}) {
   retirerLesFantomes();
   const html = rendre(share);
-  document.documentElement.innerHTML = html.replace(/^[\s\S]*?<body[^>]*>/i, "").replace(/<\/body>[\s\S]*$/i, "");
+  document.documentElement.innerHTML = corpsDe(html);
   document.body.className = classesDuCorps(html).join(" ");
   const blocs = [...new window.DOMParser().parseFromString(html, "text/html").querySelectorAll("script")].map((s) => s.textContent || "").filter((c) => c.trim());
   window.pdfjsLib = fauxPdfjs(3);
