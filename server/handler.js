@@ -301,7 +301,7 @@ const { refuserEnTexte, repondreJson, repondreJsonTexte } = require("./reponses.
 // exemplaires d'un fait divergent, c'est la formule du dépôt.
 const POLITIQUE_PERMISSIONS = "camera=(), microphone=(), geolocation=(), payment=()";
 
-async function relayerFichier(res, r, disposition, bornes = { stallMs: relaisStallMs, maxMs: relaisMaxMs }) {
+async function relayerFichier(res, r, disposition, bornes = { stallMs: relaisStallMs, maxMs: relaisMaxMs }, cacheControl = "private, max-age=600") {
   if (!r) { refuserEnTexte(res, 404, "Fichier indisponible"); return; }
   // 413 et 416 sont des REFUS ARGUMENTÉS de l'amont local (plafond, borne absurde) : les fondre
   // dans un 502 dirait « panne » là où l'amont a dit « demande irrecevable ».
@@ -358,7 +358,7 @@ async function relayerFichier(res, r, disposition, bornes = { stallMs: relaisSta
   // le document au milieu. La bufferisation nous rendait ce service sans qu'on le demande —
   // `buf.length` était toujours juste. En flux, il faut savoir se taire ; voir plus bas.
   if (disposition) res.setHeader("Content-Disposition", disposition);
-  res.setHeader("Cache-Control", "private, max-age=600");
+  res.setHeader("Cache-Control", cacheControl);
 
   // ⚠️ UN AMONT SANS CORPS LISIBLE N'EST PAS UNE ANOMALIE, C'EST LE CONTRAT. `storage.fetchFile`
   // est une capacité de l'HÔTE : il rend ce qu'il veut, du moment qu'il sait dire `arrayBuffer()`.
@@ -826,6 +826,11 @@ async function handlerMesure(req, res) {
           // `display-variant` : `variant=display` demande à l'hôte, par l'en-tête `x-player-variant`, une version
           // d'affichage d'une image ; l'original revient au zoom, et « Télécharger » le donne toujours.
           "display-variant",
+          // `reading-host-fullscreen` : `fullscreen=host` — « Plein écran » et la touche F envoient `fullscreen` à l'hôte au
+          // lieu de mettre le cadre seul en plein écran.
+          "reading-host-fullscreen",
+          // `reading-theme-message` : le message `theme` (`dark` | `light`) change l'ambiance sans recharger le cadre.
+          "reading-theme-message",
           // `present-attach` : la page du présentateur accepte qu'on lui CONFIE une présentation par le
           // pont (jeton de contrôle en postMessage), et annonce `present-started` / `present-ended`.
           // Sans cette capacité, un hôte enverrait son jeton à une page qui ne l'écoute pas, et
@@ -1301,7 +1306,12 @@ async function handlerMesure(req, res) {
         // l'ignore rend l'original, et rien ne change.
         const variant = q.variant === "display" ? "display" : undefined;
         const r = await PLAYER.storage.fetchFile(share.file_url, variant ? { range, variant } : { range });
-        await relayerFichier(res, r, (type) => dispositionInline(share.file_name, type), bornes);
+        // ⚠️ L'ORIGINAL RENDU À LA PLACE DE LA VERSION D'AFFICHAGE NE SE GARDE PAS (0.1.191). L'adresse est celle de la
+        // version légère : gardée dix minutes, elle resservirait l'original même une fois la version fabriquée par
+        // l'hôte (constaté en production le 18/12 : 18,6 Mo au lieu de 0,48). L'hôte confirme une version d'affichage en
+        // renvoyant l'en-tête `x-player-variant: display` ; sans lui, la réponse n'est pas gardée.
+        const confirmee = !variant || (r && r.headers && typeof r.headers.get === "function" && String(r.headers.get("x-player-variant") || "").trim().toLowerCase() === "display");
+        await relayerFichier(res, r, (type) => dispositionInline(share.file_name, type), bornes, confirmee ? undefined : "private, no-store");
       });
       return;
     }

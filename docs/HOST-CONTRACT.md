@@ -41,7 +41,7 @@ need.
   "contract": 1,
   "version": "<the running version>",
   "runtime": { "node": "<what this instance runs on>", "nodeRequired": ">=22.13.0" },
-  "capabilities": ["docshare", "presentations", "embed-denied", "host-fetch", "brand-reference", "host-auth", "host-share", "host-mail", "retention", "link-protection", "start-page", "fit", "reading-layout", "host-chrome", "reading-contact", "reading-search", "reading-outline", "reading-live-panel", "reading-siblings", "reading-prepare", "reading-theme", "reading-host-controls", "display-variant", "present-attach", "host-sessions-batch"],
+  "capabilities": ["docshare", "presentations", "embed-denied", "host-fetch", "brand-reference", "host-auth", "host-share", "host-mail", "retention", "link-protection", "start-page", "fit", "reading-layout", "host-chrome", "reading-contact", "reading-search", "reading-outline", "reading-live-panel", "reading-siblings", "reading-prepare", "reading-theme", "reading-host-controls", "display-variant", "reading-host-fullscreen", "reading-theme-message", "present-attach", "host-sessions-batch"],
   "frameAncestors": ["'self'", "https://*.vercel.app", "https://app.example.com"],
   "separateIssuer": true,
   "internalStrict": true,
@@ -929,6 +929,9 @@ Four requirements, in order of what they cost when missed:
    header only, never a query string: logs keep URLs.
    A request may also carry **`x-player-variant: display`** (a page opened with `variant=display`):
    you may answer with a lighter rendition of the same document, or ignore it. Never with another document.
+   When you do serve the lighter rendition, say so with the response header **`x-player-variant: display`**: only a
+   confirmed rendition is cached by the browser. Without it, the response goes out `no-store` — otherwise the original
+   you served while the rendition did not exist yet would stay behind the display address for ten minutes.
 4. ⚠️ **Never sign a path supplied by the client.** The first three are about transport; this one
    is about what you transport, and it is the only one whose omission does not degrade the
    experience but **opens your data**.
@@ -1047,10 +1050,10 @@ is a contract in two copies, and the day it changes only one of them knows.
 **player → host:** `close` · `share` · `embed-ready` · `embed-denied {reason}` · `present-left` ·
 `present-denied` · `present-invite {slug}` · `present-handover {slug}` · `present-switch {slug}` ·
 `present-started {slug}` · `present-ended {slug}` · `present-attached {slug}` ·
-`present-attach-failed {slug, reason}` · `present-request` · `host-action {id}` · `page {page, total}` · `sibling {direction}`
+`present-attach-failed {slug, reason}` · `present-request` · `host-action {id}` · `page {page, total}` · `sibling {direction}` · `fullscreen`
 
 **host → player:** `handover-done` · `present-attach {slug, control}` ·
-`chrome {subtitle?, tabs?, activeTab?, actions?, presenter?, siblings?}` · `show`
+`chrome {subtitle?, tabs?, activeTab?, actions?, presenter?, siblings?}` · `show` · `theme {theme}`
 
 ### Declaring the reading bar (`chrome`, `host-action`, `page`)
 
@@ -1129,6 +1132,14 @@ them, the page is served exactly as before.
   error falls back to the original. The original comes back as soon as the reader zooms in — the display version stays
   on screen until it has loaded — and "Télécharger" always gives the original. The display version passes through the
   **same door** as the file: same link, same checks, same refusal.
+
+- **`fullscreen=host`** (capability **`reading-host-fullscreen`**): the host holds full screen — the frame's own full
+  screen would be lost at the next document. "Plein écran" in the "⋯" menu and the **F** key (no modifier, not held, not
+  in a field) send **`fullscreen`** to the host instead; the page never goes full screen itself. In a frame only.
+  `⌘F` / `Ctrl+F` stay the search.
+- **`theme {theme}`** (capability **`reading-theme-message`**): `dark` or `light` changes the ambiance **in place**, as
+  `theme=dark` does at opening. Reloading the frame to change it would reopen the document and count it twice. Any other
+  value drops the message; the document is never recoloured.
 
 On an image, in the `lecture` layout, the pill no longer shows "Page 1 / 1" nor "Page entière / Largeur" (zoom only):
 an image has no pages, and the zoom already enlarges it. A host that shows a folder says where the reader is with

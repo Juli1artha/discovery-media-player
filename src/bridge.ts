@@ -92,7 +92,13 @@ export type PlayerMessage =
   | { type: "page"; page: number; total: number }
   // Le lecteur a demandé la page d'après la dernière (ou d'avant la première), et l'hôte a dit avoir un document de ce
   // côté (`siblings`) : à lui de l'ouvrir, le player ne fabrique aucun lien.
-  | { type: "sibling"; direction: SiblingDirection };
+  | { type: "sibling"; direction: SiblingDirection }
+  // 0.1.191 — le lecteur a demandé le plein écran (menu « Plein écran », touche F) et l'hôte a dit le porter
+  // (`fullscreen=host`) : le plein écran du cadre seul se perdrait au document suivant, celui de l'hôte le garde.
+  | { type: "fullscreen" };
+
+/** L'ambiance de la barre et du fond (`theme=dark` à l'ouverture, message `theme` ensuite). */
+export type ReadingTheme = "dark" | "light";
 
 /** De quel côté du document l'hôte a un autre document à ouvrir. */
 export type SiblingDirection = "prev" | "next";
@@ -112,6 +118,9 @@ export type HostMessage =
   // 0.1.190 — un document chargé d'avance (`prepare=1`) est maintenant devant les yeux : la lecture commence ici.
   // Sans `prepare=1`, il ne fait rien — la lecture a commencé au chargement, comme toujours.
   | { type: "show" }
+  // 0.1.191 — l'ambiance change SANS recharger le cadre : recharger rouvrirait le document, et le compterait deux fois.
+  // Le document lui-même n'est jamais recoloré.
+  | { type: "theme"; theme: ReadingTheme }
   // L'hôte a démarré côté serveur (`present-start` avec la session du membre) et confie la conduite
   // à la visionneuse. `control` est le jeton rendu par `present-start` ou `present-reclaim`.
   | { type: "present-attach"; slug: string; control: string }
@@ -133,6 +142,7 @@ const FORMES_PLAYER = new Map<string, readonly Champ[]>([
   ["present-started", ["slug"]], ["present-ended", ["slug"]], ["present-attached", ["slug"]],
   ["present-attach-failed", ["slug", "reason"]],
   ["host-action", ["id"]],
+  ["fullscreen", []],
 ]);
 const FORMES_HOTE = new Map<string, readonly Champ[]>([
   ["handover-done", []], ["show", []],
@@ -143,7 +153,7 @@ type WireMessage = {
   type: string; slug?: string; reason?: string; control?: string; id?: string;
   page?: number; total?: number;
   subtitle?: string; tabs?: ChromeTab[]; activeTab?: string; actions?: ChromeAction[]; presenter?: PresenterGesture[];
-  siblings?: SiblingDirection[]; direction?: SiblingDirection;
+  siblings?: SiblingDirection[]; direction?: SiblingDirection; theme?: ReadingTheme;
 };
 
 /** Un libellé : une chaîne de 1 à `max` caractères une fois les blancs repliés. Rien d'autre n'en sort. */
@@ -171,6 +181,7 @@ function liste<T extends { id: string }>(v: unknown, max: number, lire: (o: Reco
 const PLACES = new Set(["primary", "secondary", "menu"]);
 const GESTES = new Set<string>(["start", "switch", "invite", "handover"]);
 const DIRECTIONS = new Set<string>(["prev", "next"]);
+const AMBIANCES = new Set<string>(["dark", "light"]);
 
 // ⚠️ LES MESSAGES COMPOSÉS SE LISENT CHAMP PAR CHAMP, ET N'EMPORTENT QUE CE QU'ILS NOMMENT. Un champ
 // inconnu (`html`, `onclick`) n'est pas recopié : la sortie est construite, jamais filtrée à partir de
@@ -237,6 +248,9 @@ function composePlayer(type: string, d: Record<string, unknown>): PlayerMessage 
   return type === "page" ? lirePage(d) : undefined;
 }
 function composeHote(type: string, d: Record<string, unknown>): HostMessage | null | undefined {
+  if (type === "theme") {
+    return typeof d.theme === "string" && AMBIANCES.has(d.theme) ? { type: "theme", theme: d.theme as ReadingTheme } : null;
+  }
   return type === "chrome" ? lireChrome(d) : undefined;
 }
 
@@ -249,6 +263,7 @@ export function toWire(msg: PlayerMessage | HostMessage): WireMessage {
   if ("id" in msg && msg.id) wire.id = msg.id;
   if (msg.type === "page") { wire.page = msg.page; wire.total = msg.total; }
   if (msg.type === "sibling") wire.direction = msg.direction;
+  if (msg.type === "theme") wire.theme = msg.theme;
   if (msg.type === "chrome") {
     if (msg.subtitle !== undefined) wire.subtitle = msg.subtitle;
     if (msg.tabs) wire.tabs = msg.tabs.map((t) => ({ id: t.id, label: t.label }));

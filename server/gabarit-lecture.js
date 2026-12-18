@@ -75,13 +75,15 @@ function reglagesLecture(q) {
     //   arrows=host     pas de flèches latérales : l'hôte porte les siennes (le clavier, lui, reste) ;
     //   close=host      pas de croix dans la barre : l'hôte a son « Fermer » ;
     //   prepare=1       chargé d'avance, rien n'est mesuré avant le message `show` (dans un cadre seulement) ;
-    //   variant=display une version d'affichage d'une image, l'original au zoom et au téléchargement.
+    //   variant=display une version d'affichage d'une image, l'original au zoom et au téléchargement ;
+    //   fullscreen=host (0.1.191) « Plein écran » et la touche F demandent le plein écran à l'hôte (message `fullscreen`).
     theme: q.theme === "dark" ? "dark" : "",
     intro: String(q.intro ?? "") !== "0",
     arrows: q.arrows === "host" ? "host" : "",
     close: q.close === "host" ? "host" : "",
     prepare: String(q.prepare ?? "") === "1",
     variant: q.variant === "display" ? "display" : "",
+    fullscreen: q.fullscreen === "host" ? "host" : "",
   };
 }
 

@@ -12,6 +12,21 @@ the notes there are this file's section for that version.
 
 ## [Unreleased]
 
+### Added
+
+- **Le plein écran tenu par l'hôte (`fullscreen=host`, message `fullscreen`, capacité `reading-host-fullscreen`).** Dans un
+  cadre, « Plein écran » du menu « ⋯ » et la touche F le demandent à l'hôte au lieu de mettre le cadre seul en plein
+  écran, qui se perdait au document suivant. `⌘F` reste la recherche.
+- **L'ambiance changée en place (message `theme`, capacité `reading-theme-message`).** `dark` ou `light`, sans recharger
+  le cadre — recharger rouvrait le document et le comptait deux fois.
+
+### Fixed
+
+- **L'original servi à la place d'une version d'affichage n'est plus gardé en cache.** Tant que l'hôte n'avait pas
+  fabriqué sa version légère, il rendait l'original sous l'adresse de la version d'affichage, avec `max-age=600` : le
+  navigateur resservait 18,6 Mo pendant dix minutes là où 0,48 Mo existaient déjà. Seule une réponse que l'hôte confirme
+  (`x-player-variant: display`) se garde désormais ; les autres partent en `no-store`.
+
 ## [0.1.190] — 2026-12-18
 
 ### Added
