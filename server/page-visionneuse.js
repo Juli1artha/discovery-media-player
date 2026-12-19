@@ -470,6 +470,20 @@ ${LEGAL_CSS}
     // laisse pas defiler vers une page qui n arrive jamais. Le remede durable est un defilement
     // segmente ; ceci est le plafond explicite, jamais silencieux, en attendant.
     var atteignables=0;
+    // ⚠️ LA HAUTEUR DE CHAQUE PAGE, PAS CELLE DE LA PAGE 1 (retour d un hote, 19/12/2026). Une plaquette a
+    // couverture A4 portrait et interieur en doubles pages A3 paysage SAUTAIT au defilement : chaque gabarit
+    // prenait la hauteur de la couverture, une double page qui se dessinait retrecissait de moitie et tout
+    // remontait d autant ; oubliee deux pages plus loin, elle reprenait la hauteur de la couverture et tout
+    // redescendait. 264 a 528 px au telephone, mesures dans Safari iOS et dans Chrome sans ancrage du
+    // defilement ; Chrome avec ancrage masquait les sauts sans rien corriger. On lit donc la proportion de
+    // chaque page (getPage ne dessine rien), jusqu a ASPECTS_MAX : au-dela, la page 1 sert d estimation,
+    // et chaque page dessinee apporte la sienne. Un document hostile n obtient pas une demande par page.
+    var aspects=Object.create(null), versionTailles=0, cacheColonne={cle:'',colonne:null}, ASPECTS_MAX=1000, tTailles=0, taillesNeuves=0;
+    // ⚠️ CE QUE L OBSERVATEUR DE PRE-RENDU VOIT ENCORE. Il ne signale qu un CHANGEMENT : une page oubliee
+    // alors qu elle etait dans sa zone ne recevait plus aucun signal d entree, et restait « Page N » a
+    // l ecran tant qu on ne s eloignait pas de 500 px pour revenir. Vu figee plus de 5 s dans Safari iOS.
+    var dansZone=Object.create(null);
+    var largeurConstruite=0;   // la largeur de page du dernier build() : un resize qui ne la change pas ne reconstruit rien
     var MARGE_VIRTUELLE=3, ESPACE_PAGES=16, HAUT_PAGES=CFG.lecture?8:22; // = CSS #pages (gap, padding-top)
     var VIGN_MARGE_VIRTUELLE=4, ESPACE_VIGN=10, HAUT_VIGN=12, VIGN_BORDURE=4; // = CSS .vign-in / .vg
     var pagesAvant=null, pagesApres=null, vignAvant=null, vignApres=null, rafPages=0, rafVign=0;
@@ -1245,7 +1259,8 @@ ${LEGAL_CSS}
         // nombre REEL de pages — le serveur ne le connait pas. Par restaurerPage : un geste du lecteur dans
         // les 30 ms la perime, comme tout autre report (cf. la course decrite plus bas).
         var allerDepart=function(){ if(CFG.page>1&&numPages>1) restaurerPage(Math.min(CFG.page,numPages)); };
-        pdf.getPage(1).then(function(p){ var vp=p.getViewport({scale:1}); firstAspect=vp.height/vp.width; poserAjustement(); build(); allerDepart(); try{if(window.PlayerBot)window.PlayerBot.init(VIEWER);}catch(e){} })
+        aspects=Object.create(null); versionTailles++; taillesNeuves=0;
+        pdf.getPage(1).then(function(p){ var vp=p.getViewport({scale:1}); firstAspect=vp.height/vp.width; aspects[1]=firstAspect; poserAjustement(); build(); allerDepart(); try{if(window.PlayerBot)window.PlayerBot.init(VIEWER);}catch(e){} lireTailles(pdf,genDoc); })
           .catch(function(){ build(); allerDepart(); try{if(window.PlayerBot)window.PlayerBot.init(VIEWER);}catch(e){} });
       }).catch(function(e){ if(genDoc!==docGen)return; loadError(causeDeLEchec(e)); });
     }
@@ -1267,13 +1282,59 @@ ${LEGAL_CSS}
     // un espaceur vide est retire du flux, sinon il decalerait tout de la valeur d un ecart.
     function poserEspaceur(el,hauteur,ecart){ if(hauteur>0){ el.style.display=''; el.style.height=Math.max(0,hauteur-ecart)+'px'; } else { el.style.display='none'; el.style.height='0px'; } }
     function hauteurPage(){ return Math.round(Math.round(targetWidth())*aspectEffectif()); }
-    function geoPages(){ return {hauteurElement:hauteurPage(),ecart:ESPACE_PAGES,decalageHaut:HAUT_PAGES}; }
+    function aspectDe(n){ var a=aspects[n]; return Player.viewer.aspectApresRotation(a>0?a:firstAspect,rot); }
+    function hauteurA(w,n){ return Math.round(w*aspectDe(n)); }
+    function hauteurDe(n){ return hauteurA(Math.round(targetWidth()),n); }
+    // La colonne des positions (src/viewer.ts) quand une page connue n a pas la hauteur de la page 1 ; null
+    // sinon — un document uniforme garde exactement le calcul au pas constant d avant.
+    function colonneA(w){
+      var defaut=Math.round(w*aspectEffectif()), h=[], meles=false;
+      for(var k in aspects){ var n=+k; if(n>=1&&n<=numPages){ var v=hauteurA(w,n); if(v!==defaut){ h[n]=v; meles=true; } } }
+      return meles?Player.viewer.colonneDeHauteurs(h,numPages,defaut,ESPACE_PAGES):null;
+    }
+    // geoPages() est appele a chaque image de defilement : la colonne ne se refait que si une de ses entrees change.
+    function colonnePages(){ var w=Math.round(targetWidth()), cle=w+'|'+rot+'|'+versionTailles+'|'+numPages+'|'+firstAspect; if(cacheColonne.cle!==cle) cacheColonne={cle:cle,colonne:colonneA(w)}; return cacheColonne.colonne; }
+    function geoPages(){ return {hauteurElement:hauteurPage(),ecart:ESPACE_PAGES,decalageHaut:HAUT_PAGES,colonne:colonnePages()}; }
+    // Une proportion apprise. Vrai si elle change quelque chose.
+    function noterAspect(n,page){ try{ var vp=page.getViewport({scale:1}), a=vp.height/vp.width; if(!(a>0)||!isFinite(a)||aspects[n]===a) return false; aspects[n]=a; taillesNeuves++; return true; }catch(e){ return false; } }
+    function lireTailles(pdf,genDoc){
+      var fin=Math.min(pdf.numPages,ASPECTS_MAX), n=2, lues=0;
+      // Une a la fois : le worker sert les rendus entre deux demandes, et la premiere page n attend personne.
+      function suivante(){
+        if(genDoc!==docGen||pdfDoc!==pdf) return;
+        if(n>fin){ appliquerTailles(); return; }
+        var k=n++;
+        pdf.getPage(k).then(function(p){ if(genDoc!==docGen) return; noterAspect(k,p); if(++lues%50===0) appliquerTailles(); suivante(); },function(){ suivante(); });
+      }
+      suivante();
+    }
+    // Un report : quand il tombe, la visionneuse a pu etre remplacee (le gabarit remonte, un banc qui la recharge).
+    // Une instance dont les pages ne sont plus dans le document ne pose plus rien — ni geometrie, ni avis.
+    function planifierTailles(){ if(tTailles) return; tTailles=setTimeout(function(){ tTailles=0; if(pagesEl&&pagesEl.isConnected===false) return; appliquerTailles(); },0); }
+    // Pose les tailles apprises SANS perdre la page lue : on repere la page au haut du cadre et la distance
+    // qui l en separe, on change la geometrie, puis on remet le cadre au meme endroit de la meme page.
+    function appliquerTailles(){
+      if(!taillesNeuves||!numPages||!pagesEl||!pagesAvant||IS_IMG) return;
+      taillesNeuves=0;
+      var ancien=geoPages(), st=scrollEl.scrollTop||0, ancre=0, dedans=0, hAncre=1;
+      if(!onePage&&st>=ancien.decalageHaut){
+        ancre=Player.viewer.fenetreVirtuelle({debutVisible:st,hauteurVisible:0,hauteurElement:ancien.hauteurElement,ecart:ancien.ecart,decalageHaut:ancien.decalageHaut,total:numPages,marge:0,colonne:ancien.colonne}).debut;
+        dedans=st-Player.viewer.positionDe(ancre,ancien);
+        hAncre=Math.max(1,ancien.colonne?ancien.colonne[ancre]-ancien.colonne[ancre-1]-ESPACE_PAGES:ancien.hauteurElement);
+      }
+      versionTailles++;
+      var els=pagesEl.querySelectorAll('.page.ph');
+      for(var i=0;i<els.length;i++) els[i].style.height=hauteurDe(+els[i].dataset.p)+'px';
+      if(ancre){ var nouveau=geoPages(); scrollEl.scrollTop=Player.viewer.positionDe(ancre,nouveau)+Math.round(dedans*hauteurDe(ancre)/hAncre); }
+      majAtteignables();
+      reconcilierPages(true,cur||1);
+    }
     // La derniere page que le navigateur peut presenter a cette geometrie, et l avis qui va avec. En mode
     // une page, le defilement ne sert pas a naviguer : tout est atteignable.
     function majAtteignables(){
       if(!numPages){ atteignables=0; return; }
       var g=geoPages();
-      atteignables=onePage?numPages:Player.viewer.pagesAtteignables({hauteurElement:g.hauteurElement,ecart:g.ecart,decalageHaut:g.decalageHaut,total:numPages});
+      atteignables=onePage?numPages:Player.viewer.pagesAtteignables({hauteurElement:g.hauteurElement,ecart:g.ecart,decalageHaut:g.decalageHaut,total:numPages,colonne:g.colonne});
       var el=document.getElementById('plafondAvis');
       if(!el){ el=document.createElement('div'); el.id='plafondAvis'; el.className='plafond'; el.setAttribute('role','status'); el.setAttribute('aria-live','polite'); el.style.display='none'; (document.querySelector('.lmain')||document.body).appendChild(el); }
       if(atteignables<numPages){
@@ -1288,10 +1349,10 @@ ${LEGAL_CSS}
     // Ce que le defilement continu atteindrait a un autre zoom — pour dire au lecteur si reduire suffit.
     function atteignablesAuZoom(z){
       var w=Math.round(largeurA(z,false));
-      return Player.viewer.pagesAtteignables({hauteurElement:Math.round(w*aspectEffectif()),ecart:ESPACE_PAGES,decalageHaut:HAUT_PAGES,total:numPages});
+      return Player.viewer.pagesAtteignables({hauteurElement:Math.round(w*aspectEffectif()),ecart:ESPACE_PAGES,decalageHaut:HAUT_PAGES,total:numPages,colonne:colonneA(w)});
     }
     function creerPage(i,w,h){ var d=document.createElement('div'); d.className='page ph'; d.dataset.p=i; d.style.width=w+'px'; d.style.height=h+'px'; d.textContent='Page '+i; if(io)io.observe(d); if(ioCur)ioCur.observe(d); return d; }
-    function retirerPage(el){ var n=+el.dataset.p; libererPage(n); try{ if(io)io.unobserve(el); if(ioCur)ioCur.unobserve(el); }catch(e){} if(el.parentNode) el.parentNode.removeChild(el); }
+    function retirerPage(el){ var n=+el.dataset.p; libererPage(n); delete dansZone[n]; try{ if(io)io.unobserve(el); if(ioCur)ioCur.unobserve(el); }catch(e){} if(el.parentNode) el.parentNode.removeChild(el); }
     function reconcilierPages(force,autour){
       if(!pagesEl||!pagesAvant||!pagesApres||!numPages)return;
       var g=geoPages(), f;
@@ -1300,14 +1361,14 @@ ${LEGAL_CSS}
       // 10 000e a 8 339 242 px du haut, presente dans le DOM, courante, et INVISIBLE. Mesure par un
       // audit externe dans Chrome le 13/09 : les bancs prouvaient l existence et le numero, pas l ecran.
       if(onePage){ var c=autour||cur||1; var d0=Math.max(1,c-1), f0=Math.min(numPages,c+1); f={debut:d0,fin:f0,avant:0,apres:0}; }
-      else f=Player.viewer.fenetreVirtuelle({debutVisible:scrollEl.scrollTop||0,hauteurVisible:scrollEl.clientHeight||0,hauteurElement:g.hauteurElement,ecart:g.ecart,decalageHaut:g.decalageHaut,total:totalDefilable(),marge:MARGE_VIRTUELLE});
+      else f=Player.viewer.fenetreVirtuelle({debutVisible:scrollEl.scrollTop||0,hauteurVisible:scrollEl.clientHeight||0,hauteurElement:g.hauteurElement,ecart:g.ecart,decalageHaut:g.decalageHaut,total:totalDefilable(),marge:MARGE_VIRTUELLE,colonne:g.colonne});
       if(!force&&f.debut===pagesFenetre.debut&&f.fin===pagesFenetre.fin)return;
       pagesFenetre=f;
-      var w=Math.round(targetWidth()), h=g.hauteurElement, presents={};
+      var w=Math.round(targetWidth()), presents={};
       var els=pagesEl.querySelectorAll('.page');
       for(var i=0;i<els.length;i++){ var n=+els[i].dataset.p; if(n<f.debut||n>f.fin) retirerPage(els[i]); else presents[n]=els[i]; }
       var suivant=pagesApres;
-      for(var p=f.fin;p>=f.debut;p--){ var el=presents[p]; if(!el){ el=creerPage(p,w,h); pagesEl.insertBefore(el,suivant); } else if(el.nextSibling!==suivant){ pagesEl.insertBefore(el,suivant); } suivant=el; }
+      for(var p=f.fin;p>=f.debut;p--){ var el=presents[p]; if(!el){ el=creerPage(p,w,hauteurA(w,p)); pagesEl.insertBefore(el,suivant); } else if(el.nextSibling!==suivant){ pagesEl.insertBefore(el,suivant); } suivant=el; }
       poserEspaceur(pagesAvant,f.avant,ESPACE_PAGES); poserEspaceur(pagesApres,f.apres,ESPACE_PAGES);
     }
     function planifierPages(){ if(rafPages)return; var raf=window.requestAnimationFrame||function(fn){return setTimeout(fn,16);}; rafPages=raf(function(){ rafPages=0; reconcilierPages(false); }); }
@@ -1324,8 +1385,10 @@ ${LEGAL_CSS}
       rendered={}; enCours={};
       if(io) io.disconnect();
       if(ioCur) ioCur.disconnect();
+      dansZone=Object.create(null);
+      largeurConstruite=Math.round(targetWidth());
       // PRÉ-RENDU : marge de 500px → on rend les pages un peu avant qu'elles arrivent (fluide).
-      io=new IntersectionObserver(function(es){es.forEach(function(e){var n=+e.target.dataset.p; if(e.isIntersecting){renderPage(n,e.target);}});},{root:scrollEl,rootMargin:Player.viewer.PRERENDER_MARGIN,threshold:0.01});
+      io=new IntersectionObserver(function(es){es.forEach(function(e){var n=+e.target.dataset.p; if(e.isIntersecting){dansZone[n]=1; renderPage(n,e.target);} else delete dansZone[n];});},{root:scrollEl,rootMargin:Player.viewer.PRERENDER_MARGIN,threshold:0.01});
       // PAGE COURANTE : bande FINE au centre du viewport (marge négative) → cur = la page réellement centrée,
       // pas polluée par la marge de pré-rendu. Corrige le décalage d'une page présentateur ↔ audience.
       ioCur=new IntersectionObserver(function(es){es.forEach(function(e){ if(e.isIntersecting){ setCur(+e.target.dataset.p); } });},{root:scrollEl,rootMargin:Player.viewer.CURRENT_PAGE_MARGIN,threshold:0});
@@ -1950,7 +2013,14 @@ ${LEGAL_CSS}
     // d ouverture quand la fenetre s agrandissait ou passait en plein ecran.
     window.__refit=function(){ if(!pdfDoc&&!(IS_IMG&&numPages))return; placerPastille(); var c=cur||1; build(); restaurerPage(c); };
     window.__allerPage=scrollToPage;   // le saut d audience cherchait l element par data-p : il n existe plus forcement
-    var _rzT; window.addEventListener('resize',function(){ clearTimeout(_rzT); _rzT=setTimeout(function(){ window.__refit(); },160); });
+    // ⚠️ UN RESIZE N EST PAS FORCEMENT UN CHANGEMENT DE LARGEUR. Au telephone, la barre du navigateur qui se
+    // replie, le clavier, la rotation d un autre panneau changent la HAUTEUR seule — et chacun reconstruisait
+    // tout le document : huit pages repassees en gabarits gris d un coup, la lecture recalee de 240 px (banc
+    // du 19/12). On ne reconstruit que si la largeur de page change ; la page entiere et le mode une page
+    // dependent de la hauteur, eux, et se re-ajustent toujours.
+    var _rzT; window.addEventListener('resize',function(){ clearTimeout(_rzT); _rzT=setTimeout(function(){
+      if(pdfDoc&&!onePage&&ajust!=='page'&&Math.round(targetWidth())===largeurConstruite){ placerPastille(); return; }
+      window.__refit(); },160); });
     // ÉCRAN PARTAGÉ mobile : le fond au-dessus/en-dessous du document prolonge les couleurs de la page
     // (échantillon des bords haut/bas du canvas) — du header jusqu'à la vidéo, dynamique à chaque page.
     function vsplitTint(){ if(!document.body.classList.contains('vsplit'))return;
@@ -1974,8 +2044,11 @@ ${LEGAL_CSS}
       if(taches[n]){ try{ taches[n].cancel(); }catch(e){} delete taches[n]; }
       var w=Math.round(targetWidth());
       el.innerHTML=''; el.className='page ph'; el.textContent='Page '+n;
-      el.style.width=w+'px'; el.style.height=Math.round(w*aspectEffectif())+'px';
+      el.style.width=w+'px'; el.style.height=hauteurA(w,n)+'px';
       delete rendered[n]; delete enCours[n];
+      // Filet : observer a nouveau fait redire a l observateur ou en est la page. Si elle est dans sa zone,
+      // elle se redessine au lieu de rester un cadre « Page N » jusqu au prochain aller-retour.
+      try{ if(io){ io.unobserve(el); io.observe(el); } }catch(e){}
     }
     // ATTENTION : ON BORNE PAR UN BUDGET DE PIXELS, PAS SEULEMENT PAR UN NOMBRE DE PAGES.
     // Deux pages A4 sur un ecran ×3 pesent plus que dix vignettes : compter les pages laisserait
@@ -2000,7 +2073,10 @@ ${LEGAL_CSS}
       for(var c in taches) vus[c]=1;
       for(var k in vus){
         var n=+k;
-        if(n<centre-marge || n>centre+marge) libererPage(n);
+        // Une page que l observateur voit encore n est pas « loin », quel que soit son numero : des doubles
+        // pages basses tiennent a quatre ou cinq dans l ecran et sa marge. Le budget reste borne par la
+        // fenetre virtuelle, qui retire du DOM — et libere — tout ce qui en sort.
+        if((n<centre-marge || n>centre+marge) && !dansZone[n]) libererPage(n);
       }
     }
     function renderPage(n,el){
@@ -2047,6 +2123,7 @@ ${LEGAL_CSS}
       // portent tres couramment les documents numerises en paysage. Un « remettre a zero » qui passerait
       // 0 ne redresserait pas un document de travers : il COUCHERAIT un document qui etait droit. La
       // composition vit dans src/viewer.ts, ou elle est eprouvee.
+      if(noterAspect(n,page)) planifierTailles();
       var rotEff=Player.viewer.rotationEffective(page.rotate,rot);
       var scale=Math.min(5,targetWidth()/page.getViewport({scale:1,rotation:rotEff}).width);
       var v=page.getViewport({scale:scale,rotation:rotEff});
