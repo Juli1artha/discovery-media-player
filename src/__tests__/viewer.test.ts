@@ -11,6 +11,7 @@ import { LARGEUR_DE_LECTURE, plafondDeLecture,
   ancrageApresZoom,
   arrowState,
   fenetreVirtuelle,
+  colonneDeHauteurs,
   pasVertical,
   plafondFenetre,
   positionDe,
@@ -586,5 +587,76 @@ describe("la largeur de lecture et la respiration (17/12/2026)", () => {
     expect(plafondDeLecture("auto", "page")).toBeUndefined();
     expect(plafondDeLecture("width", "largeur")).toBeUndefined();
     expect(plafondDeLecture("", "largeur")).toBeUndefined();
+  });
+});
+
+// ⚠️ PAGES DE TAILLES MÊLÉES (retour d'un hôte, 19/12/2026) : une plaquette à couverture portrait et intérieur
+// en doubles pages paysage sautait de 264 à 528 px au défilement, parce que chaque gabarit prenait la hauteur
+// de la page 1. La colonne donne à chaque élément SA hauteur ; sans elle, rien ne change.
+describe("⚠️ la colonne : des positions cumulées quand les pages n'ont pas la même taille", () => {
+  const G = { hauteurElement: 1000, ecart: 16, decalageHaut: 22 };
+
+  it("⚠️ des hauteurs toutes égales donnent EXACTEMENT le calcul au pas constant", () => {
+    const total = 500;
+    const colonne = colonneDeHauteurs(new Array(total + 1).fill(1000), total, 1000, 16);
+    for (const y of [0, 1, 1015, 1016, 1017, 250_000, 507_999, 508_000, 600_000]) {
+      const sans = fenetreVirtuelle({ ...G, debutVisible: y, hauteurVisible: 900, total, marge: 3 });
+      const avec = fenetreVirtuelle({ ...G, debutVisible: y, hauteurVisible: 900, total, marge: 3, colonne });
+      expect(avec, `à y=${y}`).toEqual(sans);
+    }
+    for (const n of [1, 2, 250, 500]) expect(positionDe(n, { ...G, colonne })).toBe(positionDe(n, G));
+    const plafond = 300_000;
+    expect(pagesAtteignables({ ...G, total, colonne }, plafond)).toBe(pagesAtteignables({ ...G, total }, plafond));
+  });
+
+  it("⚠️ une couverture portrait puis des doubles pages : chaque position est la somme de ce qui précède", () => {
+    // Page 1 : 1 238 px ; les suivantes : 619 px — à 900 px de large, A4 portrait puis A3 paysage.
+    const total = 60;
+    const h = [0, 1238, ...new Array(total - 1).fill(619)];
+    const colonne = colonneDeHauteurs(h, total, 1238, 16);
+    expect(positionDe(1, { ...G, colonne })).toBe(22);
+    expect(positionDe(2, { ...G, colonne })).toBe(22 + 1238 + 16);
+    expect(positionDe(40, { ...G, colonne })).toBe(22 + (1238 + 16) + 38 * (619 + 16));
+    // La fenêtre posée sur la page 40 : l'espace avant porte la couverture ET les doubles pages, pas 39 couvertures.
+    const y = positionDe(40, { ...G, colonne });
+    const r = fenetreVirtuelle({ ...G, debutVisible: y, hauteurVisible: 900, total, marge: 3, colonne });
+    expect(r.debut).toBeLessThanOrEqual(40);
+    expect(r.fin).toBeGreaterThanOrEqual(40);
+    expect(r.avant).toBe((1238 + 16) + (r.debut - 2) * (619 + 16));
+    expect(r.apres).toBe((total - r.fin) * (619 + 16));
+    // Avant + matérialisés + après = toute la pile : la grandeur bornée qui ne sort pas de ses bornes.
+    let milieu = 0;
+    for (let n = r.debut; n <= r.fin; n += 1) milieu += h[n] + 16;
+    expect(r.avant + milieu + r.apres).toBe(colonne[total]);
+  });
+
+  it("une frontière appartient à l'élément qui commence, comme au pas constant", () => {
+    const colonne = colonneDeHauteurs([0, 100, 50, 200], 3, 100, 10);
+    // Hauts relatifs : 0, 110, 170 ; longueur 380.
+    expect(Array.from(colonne)).toEqual([0, 110, 170, 380]);
+    const a = (y: number) => fenetreVirtuelle({ hauteurElement: 100, ecart: 10, decalageHaut: 0, debutVisible: y, hauteurVisible: 0, total: 3, marge: 0, colonne }).debut;
+    expect(a(109)).toBe(1);
+    expect(a(110)).toBe(2);
+    expect(a(170)).toBe(3);
+  });
+
+  it("une hauteur inconnue vaut la hauteur par défaut ; une colonne trop courte est ignorée", () => {
+    expect(Array.from(colonneDeHauteurs([0, 100, undefined as unknown as number, Number.NaN, -5], 4, 40, 0))).toEqual([0, 100, 140, 180, 220]);
+    const courte = colonneDeHauteurs([0, 10], 1, 10, 0);
+    const r = fenetreVirtuelle({ ...G, debutVisible: 5000, hauteurVisible: 900, total: 100, marge: 3, colonne: courte });
+    expect(r).toEqual(fenetreVirtuelle({ ...G, debutVisible: 5000, hauteurVisible: 900, total: 100, marge: 3 }));
+  });
+
+  it("⚠️ la dernière page atteignable compte les hauteurs réelles, pas celle de la page 1", () => {
+    const total = 1000;
+    const h = [0, 1000, ...new Array(total - 1).fill(500)];
+    const colonne = colonneDeHauteurs(h, total, 1000, 16);
+    const plafond = 100_000;
+    const n = pagesAtteignables({ ...G, total, colonne }, plafond);
+    // Le bas de n tient sous le plafond, celui de n + 1 non.
+    expect(22 + colonne[n] - 16).toBeLessThanOrEqual(plafond);
+    expect(22 + colonne[n + 1] - 16).toBeGreaterThan(plafond);
+    expect(n, "deux fois plus de pages qu'au pas de la couverture").toBeGreaterThan(pagesAtteignables({ ...G, total }, plafond));
+    expect(pagesAtteignables({ ...G, total: 3, colonne: colonneDeHauteurs([0, 5000, 10, 10], 3, 10, 16) }, 1000), "même la première déborde").toBe(1);
   });
 });

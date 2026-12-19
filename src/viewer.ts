@@ -352,10 +352,19 @@ export function ancrageApresZoom(input: AncrageInput): { x: number; y: number } 
 // se trompe, un lecteur voit un trou ou une page en double. Il s'éprouve donc seul, avec des
 // nombres, et la campagne de mutations peut le retirer pour vérifier que le banc du gabarit le voit.
 //
-// Le modèle : tous les éléments ont la MÊME hauteur estimée (celle de la première page, tournée) et
-// le même écart, comme les gabarits d'avant. Ceux dans la fenêtre sont matérialisés, dans le flux ;
-// avant et après, un espaceur porte la hauteur des absents. Une page rendue peut différer un peu de
-// l'estimation — c'était déjà vrai avant, et le flux l'absorbe de la même façon.
+// Le modèle : par défaut, tous les éléments ont la MÊME hauteur estimée (celle de la première page,
+// tournée) et le même écart. Ceux dans la fenêtre sont matérialisés, dans le flux ; avant et après, un
+// espaceur porte la hauteur des absents.
+//
+// ⚠️ « UNE PAGE RENDUE PEUT DIFFÉRER UN PEU DE L'ESTIMATION, LE FLUX L'ABSORBE » — C'ÉTAIT FAUX DÈS QUE
+// LES PAGES N'ONT PAS LA MÊME FORME. Retour d'un hôte le 19/12/2026 : une plaquette à couverture A4
+// portrait et intérieur en doubles pages A3 paysage. Chaque double page qui se dessinait rétrécissait
+// de MOITIÉ, et tout le document remontait d'autant ; oubliée deux pages plus loin, elle reprenait la
+// hauteur de la couverture et tout redescendait. Au téléphone : des sauts de 264 à 528 px, mesurés
+// dans Safari iOS et dans Chrome sans ancrage du défilement. Le flux n'absorbait rien : il TRANSMETTAIT.
+// D'où la `colonne` : quand l'appelant connaît la hauteur de chaque élément, il la donne, et les
+// positions deviennent des sommes cumulées au lieu d'un pas constant. Sans colonne, le calcul est
+// exactement celui d'avant — c'est ce que les essais de ce fichier tiennent.
 
 export interface FenetreInput {
   /** Position de défilement du conteneur (px). */
@@ -372,6 +381,11 @@ export interface FenetreInput {
   total: number;
   /** Éléments matérialisés en plus, de chaque côté du visible. */
   marge: number;
+  /**
+   * Facultative : les positions cumulées de `colonneDeHauteurs` quand les éléments n'ont pas tous la
+   * même hauteur. Absente ou trop courte pour `total`, le pas constant de `hauteurElement` s'applique.
+   */
+  colonne?: ArrayLike<number>;
 }
 
 export interface Fenetre {
@@ -395,9 +409,59 @@ export function pasVertical(hauteurElement: unknown, ecart: unknown): number {
   return Math.max(1, entier(hauteurElement, 1)) + Math.max(0, entier(ecart));
 }
 
+/**
+ * La colonne des positions d'éléments de hauteurs différentes : `colonne[k]` est le haut de l'élément
+ * `k + 1` compté depuis le haut du premier, et `colonne[total]` la longueur de toute la pile — chaque
+ * élément suivi de son écart, comme le pas constant. `hauteurs[n]` est la hauteur de l'élément `n`
+ * (1-indexé, la case 0 est ignorée) ; une hauteur absente, nulle ou non finie vaut `hauteurParDefaut`.
+ * Avec des hauteurs toutes égales, `colonne[k] === k × pasVertical(…)` : le calcul d'avant, exactement.
+ */
+export function colonneDeHauteurs(
+  hauteurs: ArrayLike<number | null | undefined>,
+  total: number,
+  hauteurParDefaut: number,
+  ecart: number,
+): Float64Array {
+  const n = Math.max(0, Math.trunc(entier(total)));
+  const ec = Math.max(0, entier(ecart));
+  const parDefaut = Math.max(1, entier(hauteurParDefaut, 1));
+  const colonne = new Float64Array(n + 1);
+  for (let k = 1; k <= n; k += 1) {
+    const h = Number(hauteurs[k]);
+    colonne[k] = colonne[k - 1] + (Number.isFinite(h) && h > 0 ? Math.max(1, h) : parDefaut) + ec;
+  }
+  return colonne;
+}
+
+/** Une colonne utilisable pour `total` éléments, ou `null` : l'appelant retombe alors sur le pas constant. */
+function colonnePour(c: ArrayLike<number> | undefined, total: number): ArrayLike<number> | null {
+  return c && typeof c.length === "number" && c.length >= total + 1 ? c : null;
+}
+
+/** L'élément (1-indexé) qui contient la position `y` de la colonne ; au-delà de la pile, on prolonge au pas du dernier. */
+function elementA(c: ArrayLike<number>, total: number, y: number): number {
+  if (y < 0) return 0;
+  if (y >= c[total]) {
+    const dernier = Math.max(1, c[total] - c[total - 1]);
+    return total + Math.floor((y - c[total]) / dernier) + 1;
+  }
+  // ⚠️ LE PREMIER k DONT LE HAUT DÉPASSE y, MOINS UN — l'équivalent exact de floor(y / pas) + 1 quand les
+  // hauteurs sont égales. Une frontière (y pile au haut d'un élément) appartient à l'élément qui commence.
+  let bas = 0, haut = total;              // invariant : c[bas] <= y < c[haut]
+  while (haut - bas > 1) {
+    const m = (bas + haut) >> 1;
+    if (c[m] <= y) bas = m; else haut = m;
+  }
+  return bas + 1;
+}
+
 /** Position du haut de l'élément `n` (1-indexé) dans le conteneur, en px. */
-export function positionDe(n: number, i: Pick<FenetreInput, "hauteurElement" | "ecart" | "decalageHaut">): number {
-  return Math.max(0, entier(i.decalageHaut)) + (Math.max(1, Math.trunc(entier(n, 1))) - 1) * pasVertical(i.hauteurElement, i.ecart);
+export function positionDe(n: number, i: Pick<FenetreInput, "hauteurElement" | "ecart" | "decalageHaut" | "colonne">): number {
+  const k = Math.max(1, Math.trunc(entier(n, 1))) - 1;
+  const haut = Math.max(0, entier(i.decalageHaut));
+  const c = i.colonne && i.colonne.length ? i.colonne : null;
+  if (c && k < c.length) return haut + c[k];
+  return haut + k * pasVertical(i.hauteurElement, i.ecart);
 }
 
 export function fenetreVirtuelle(i: FenetreInput): Fenetre {
@@ -412,10 +476,12 @@ export function fenetreVirtuelle(i: FenetreInput): Fenetre {
   // y0 est floor(y0/pas)+1 ; celui qui contient y1 est floor(y1/pas)+1. Un `ceil` d'un côté
   // laisserait un trou d'une page exactement sur une frontière — la classe de défaut que ce
   // calcul existe pour rendre visible.
-  const premier = Math.floor(y0 / pas) + 1;
-  const dernier = Math.floor(y1 / pas) + 1;
+  const c = colonnePour(i.colonne, total);
+  const premier = c ? elementA(c, total, y0) : Math.floor(y0 / pas) + 1;
+  const dernier = c ? elementA(c, total, y1) : Math.floor(y1 / pas) + 1;
   const debut = Math.min(total, Math.max(1, premier - marge));
   const fin = Math.max(debut, Math.min(total, dernier + marge));
+  if (c) return { debut, fin, avant: c[debut - 1], apres: c[total] - c[fin] };
   return { debut, fin, avant: (debut - 1) * pas, apres: (total - fin) * pas };
 }
 
@@ -451,11 +517,23 @@ export const PLAFOND_DEFILEMENT_PX = 33_554_428;
  * donnée — donc la dernière qu'un `scrollTop` peut présenter entière. Au plus `total`.
  */
 export function pagesAtteignables(
-  i: Pick<FenetreInput, "hauteurElement" | "ecart" | "decalageHaut" | "total">,
+  i: Pick<FenetreInput, "hauteurElement" | "ecart" | "decalageHaut" | "total" | "colonne">,
   plafond: number = PLAFOND_DEFILEMENT_PX,
 ): number {
   const total = Math.max(0, Math.trunc(entier(i.total)));
   if (total === 0) return 0;
+  const c = colonnePour(i.colonne, total);
+  if (c) {
+    // Le bas de l'élément n est c[n] − écart : le dernier n dont le bas tient sous le plafond.
+    const limite = Math.max(0, entier(plafond, PLAFOND_DEFILEMENT_PX)) - Math.max(0, entier(i.decalageHaut)) + Math.max(0, entier(i.ecart));
+    if (c[1] > limite) return 1;                               // même la première déborde : elle reste la seule
+    let bas = 1, haut = total + 1;                             // invariant : c[bas] <= limite < c[haut] (haut = total + 1 : au-delà)
+    while (haut - bas > 1) {
+      const m = (bas + haut) >> 1;
+      if (c[m] <= limite) bas = m; else haut = m;
+    }
+    return bas;
+  }
   const pas = pasVertical(i.hauteurElement, i.ecart);
   const h = Math.max(1, entier(i.hauteurElement, 1));
   const haut = Math.max(0, entier(i.decalageHaut));
