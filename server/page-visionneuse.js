@@ -192,7 +192,14 @@ function viewerHtml(share, nonce, logoUrl, pitch) {
   .textLayer>:not(.markedContent),.textLayer .markedContent span:not(.markedContent){--font-height:0;font-size:calc(var(--text-scale-factor) * var(--font-height));--scale-x:1;--rotate:0deg;transform:rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv))}
   .textLayer .markedContent{display:contents}
   .textLayer ::selection{background:rgba(60,120,255,.4)}
-  .ph{display:grid;place-items:center;color:#999;font-size:12px}
+  /* ⚠️ L ATTENTE D UNE PAGE NE RESSEMBLE PAS A UNE PAGE (retour d un hote, 19/12/2026). Le gabarit portait « Page 7 »
+     en gris sur blanc : au telephone, on le lisait comme une page VIDE du document, avec son numero. Plus de texte —
+     le nom passe aux lecteurs d ecran par aria-label — un fond de la teinte du document, et une lueur qui dit que
+     ca arrive. La lueur se retire pour qui a demande moins de mouvement. */
+  .ph{overflow:hidden;background:var(--attente,#e9ebef)}
+  .ph::after{content:'';position:absolute;inset:0;background:linear-gradient(100deg,transparent 35%,rgba(255,255,255,.3) 50%,transparent 65%);transform:translateX(-100%);animation:phLueur 1.8s ease-in-out infinite}
+  @keyframes phLueur{to{transform:translateX(100%)}}
+  @media (prefers-reduced-motion: reduce){.ph::after{animation:none;display:none}}
 ${LEGAL_CSS}
   ${lecture ? LECTURE_CSS + "\n  #pages{padding:8px}" : ""}
   /* Loader (moderne) : couvre la zone, logo + barre de progression réelle, puis fondu. */
@@ -483,6 +490,8 @@ ${LEGAL_CSS}
     // alors qu elle etait dans sa zone ne recevait plus aucun signal d entree, et restait « Page N » a
     // l ecran tant qu on ne s eloignait pas de 500 px pour revenir. Vu figee plus de 5 s dans Safari iOS.
     var dansZone=Object.create(null);
+    // La teinte de chaque page dessinee (relevee une fois), et leur moyenne : le fond des pages qui attendent.
+    var teintes=Object.create(null), teinteSomme=[0,0,0], teinteN=0;
     var largeurConstruite=0;   // la largeur de page du dernier build() : un resize qui ne la change pas ne reconstruit rien
     var MARGE_VIRTUELLE=3, ESPACE_PAGES=16, HAUT_PAGES=CFG.lecture?8:22; // = CSS #pages (gap, padding-top)
     var VIGN_MARGE_VIRTUELLE=4, ESPACE_VIGN=10, HAUT_VIGN=12, VIGN_BORDURE=4; // = CSS .vign-in / .vg
@@ -1260,6 +1269,7 @@ ${LEGAL_CSS}
         // les 30 ms la perime, comme tout autre report (cf. la course decrite plus bas).
         var allerDepart=function(){ if(CFG.page>1&&numPages>1) restaurerPage(Math.min(CFG.page,numPages)); };
         aspects=Object.create(null); versionTailles++; taillesNeuves=0;
+        teintes=Object.create(null); teinteSomme=[0,0,0]; teinteN=0; try{ pagesEl.style.removeProperty('--attente'); }catch(e){}
         pdf.getPage(1).then(function(p){ var vp=p.getViewport({scale:1}); firstAspect=vp.height/vp.width; aspects[1]=firstAspect; poserAjustement(); build(); allerDepart(); try{if(window.PlayerBot)window.PlayerBot.init(VIEWER);}catch(e){} lireTailles(pdf,genDoc); })
           .catch(function(){ build(); allerDepart(); try{if(window.PlayerBot)window.PlayerBot.init(VIEWER);}catch(e){} });
       }).catch(function(e){ if(genDoc!==docGen)return; loadError(causeDeLEchec(e)); });
@@ -1351,7 +1361,30 @@ ${LEGAL_CSS}
       var w=Math.round(largeurA(z,false));
       return Player.viewer.pagesAtteignables({hauteurElement:Math.round(w*aspectEffectif()),ecart:ESPACE_PAGES,decalageHaut:HAUT_PAGES,total:numPages,colonne:colonneA(w)});
     }
-    function creerPage(i,w,h){ var d=document.createElement('div'); d.className='page ph'; d.dataset.p=i; d.style.width=w+'px'; d.style.height=h+'px'; d.textContent='Page '+i; if(io)io.observe(d); if(ioCur)ioCur.observe(d); return d; }
+    // Une page qui attend : aucun texte a l ecran, un nom pour qui ecoute, sa teinte si on l a deja vue.
+    function mettreEnAttente(el,n){ el.className='page ph'; el.textContent=''; el.setAttribute('role','img'); el.setAttribute('aria-label','Page '+n+', en chargement'); el.setAttribute('aria-busy','true'); el.style.background=teintes[n]||''; }
+    // Dessinee, la page rend la parole a son canvas (role=img, « Page n ») : deux noms se liraient deux fois.
+    function quitterAttente(el){ el.classList.remove('ph'); el.removeAttribute('role'); el.removeAttribute('aria-label'); el.removeAttribute('aria-busy'); el.style.background=''; }
+    // Quatre pixels sur quatre suffisent a une teinte : le navigateur reduit, on ne lit que 64 octets.
+    function releverTeinte(n,c){
+      if(teintes[n]) return;
+      try{
+        var t=document.createElement('canvas'); t.width=4; t.height=4;
+        var x=t.getContext('2d'); x.drawImage(c,0,0,4,4);
+        var d=x.getImageData(0,0,4,4).data, k=d.length/4, r=0, g=0, b=0;
+        if(!k) return;
+        for(var i=0;i<d.length;i+=4){ r+=d[i]; g+=d[i+1]; b+=d[i+2]; }
+        r=Math.round(r/k); g=Math.round(g/k); b=Math.round(b/k);
+        teintes[n]='rgb('+r+','+g+','+b+')';
+        teinteSomme[0]+=r; teinteSomme[1]+=g; teinteSomme[2]+=b; teinteN++;
+        // ⚠️ LA MOYENNE SEULE PESAIT : sur une plaquette aux pages tres colorees, elle donnait un kaki terne qui se
+        // lisait lui-meme comme une page (vu au banc le 20/12). Moitie moyenne, moitie gris de la feuille (#e9ebef) :
+        // la couleur du document, sans en avoir l air. Une page deja vue, elle, garde sa teinte exacte — c est elle qui revient.
+        var NEUTRE=[233,235,239], moy=function(i){ return Math.round((teinteSomme[i]/teinteN+NEUTRE[i])/2); };
+        pagesEl.style.setProperty('--attente','rgb('+moy(0)+','+moy(1)+','+moy(2)+')');
+      }catch(e){ /* canvas illisible : la teinte neutre de la feuille reste */ }
+    }
+    function creerPage(i,w,h){ var d=document.createElement('div'); mettreEnAttente(d,i); d.dataset.p=i; d.style.width=w+'px'; d.style.height=h+'px'; if(io)io.observe(d); if(ioCur)ioCur.observe(d); return d; }
     function retirerPage(el){ var n=+el.dataset.p; libererPage(n); delete dansZone[n]; try{ if(io)io.unobserve(el); if(ioCur)ioCur.unobserve(el); }catch(e){} if(el.parentNode) el.parentNode.removeChild(el); }
     function reconcilierPages(force,autour){
       if(!pagesEl||!pagesAvant||!pagesApres||!numPages)return;
@@ -2043,7 +2076,7 @@ ${LEGAL_CSS}
       var el=pagesEl.querySelector('.page[data-p="'+n+'"]'); if(!el)return;
       if(taches[n]){ try{ taches[n].cancel(); }catch(e){} delete taches[n]; }
       var w=Math.round(targetWidth());
-      el.innerHTML=''; el.className='page ph'; el.textContent='Page '+n;
+      el.innerHTML=''; mettreEnAttente(el,n);
       el.style.width=w+'px'; el.style.height=hauteurA(w,n)+'px';
       delete rendered[n]; delete enCours[n];
       // Filet : observer a nouveau fait redire a l observateur ou en est la page. Si elle est dans sa zone,
@@ -2090,7 +2123,7 @@ ${LEGAL_CSS}
         var w=Math.round(targetWidth());
         var im=document.createElement('img');
         im.src=imgSrc; im.alt=''; im.style.display='block';
-        el.classList.remove('ph'); el.textContent=''; el.style.width=w+'px';
+        quitterAttente(el); el.textContent=''; el.style.width=w+'px';
         // ⚠️ UN DOCUMENT IMAGE N A PAS DE VIEWPORT : sa rotation ne peut etre qu une transformation CSS.
         // Et un element transforme occupe TOUJOURS sa boite d origine — sans echanger les dimensions du
         // cadre et sortir l image du flux, la mise en page se disloque : la page suivante viendrait se
@@ -2144,13 +2177,14 @@ ${LEGAL_CSS}
       c.setAttribute('role','img'); c.setAttribute('aria-label','Page '+n);
       c.width=Math.floor(v.width*dpr); c.height=Math.floor(v.height*dpr);   // backing store HD → net comme du natif
       c.style.width=v.width+'px'; c.style.height=v.height+'px';
-      el.style.height=''; el.classList.remove('ph'); el.textContent=''; el.style.width=v.width+'px'; el.appendChild(c); // classList.remove (PAS className=) : ne pas écraser .cur — en mode une-page la page disparaissait une fois rendue (refit après réduction/réouverture du chat)
+      el.style.height=''; quitterAttente(el); el.textContent=''; el.style.width=v.width+'px'; el.appendChild(c); // classList.remove (PAS className=) : ne pas écraser .cur — en mode une-page la page disparaissait une fois rendue (refit après réduction/réouverture du chat)
       var tache=page.render({canvasContext:c.getContext('2d'),viewport:v,transform:dpr!==1?[dpr,0,0,dpr,0,0]:null});
       taches[n]=tache;
       tache.promise.then(function(){
         if(taches[n]===tache) delete taches[n];
         if(gen!==renderGen || monGenPage!==(genPage[n]||0)){ delete enCours[n]; return; }
         delete enCours[n]; rendered[n]=1;                  // AVEREE, pas seulement demandee
+        releverTeinte(n,c);
         hideLoader(); if(n===cur)setTimeout(vsplitTint,60);
       },function(){
         // Annule ou en echec : on retire la marque pour que la page puisse etre retentee.
