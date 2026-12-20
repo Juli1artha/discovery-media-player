@@ -246,3 +246,117 @@ describe("pdf.js ne sort plus de notre origine", () => {
     expect(src.includes("workerBlobUrl"), "le ballet d'empreintes est censé avoir disparu avec le CDN").toBe(false);
   });
 });
+
+// ⚠️ UNE IMAGE JPEG 2000 DISPARAISSAIT DE LA PAGE, SANS UNE ERREUR (20/12/2026). Un hôte a ouvert un
+// diagnostic amiante de 42 pages : la vignette qu'il dessine lui-même côté serveur montrait le logo et
+// la photo de couverture, puis notre visionneuse prenait la place et les deux avaient disparu — le
+// titre, les cadres, et un rectangle vide. Les images étaient en JPXDecode. pdf.js les décode par
+// `openjpeg.wasm`, qu'il cherche à `${wasmUrl}openjpeg.wasm` ; aucun de nos `getDocument` ne passait
+// `wasmUrl`, il cherchait donc `nullopenjpeg.wasm`, puis son repli JS au même chemin faux, et levait
+// « OpenJPEG failed to initialize » DANS LE WORKER. La page, elle, se dessinait quand même.
+//
+// Dimensions FIXES : le moteur (Node, pas un navigateur — le WebAssembly n'y est soumis à aucune CSP)
+// et le format (un codestream J2K de 8×8, pas un JP2 avec boîtes ni un JBIG2). Le chemin JBIG2 est le
+// même mécanisme (`jbig2.wasm`, même préfixe) ; il n'est pas rejoué ici.
+const { PDFJS_WASM } = require("../tiers.js");
+const DECODEURS = ["openjpeg.wasm", "openjpeg_nowasm_fallback.js", "jbig2.wasm", "jbig2_nowasm_fallback.js"];
+
+async function servirUrl(url) {
+  player.init(contexte());
+  const query = Object.fromEntries(new URL(url, "http://interne").searchParams);
+  const res = { statusCode: 0, entetes: {}, corps: null, setHeader(k, v) { this.entetes[k] = v; }, end(c) { this.corps = c; } };
+  await player.handler({ method: "GET", headers: {}, socket: {}, query }, res);
+  return res;
+}
+
+describe("les décodeurs d'images de pdf.js sont servis, et chaque page les annonce", () => {
+  it("le préfixe finit par « / » — sinon getDocument lève « Invalid factory url »", () => {
+    expect(PDFJS_WASM.endsWith("/")).toBe(true);
+  });
+
+  // ⚠️ L'URL EST CELLE QUE PDF.JS FABRIQUE (préfixe + nom), pas une requête écrite à la main : c'est
+  // la seule façon de confronter le format de `PDFJS_WASM` à ce que la route sait relire.
+  it.each(DECODEURS)("préfixe + %s → exactement le fichier du paquet", async (nom) => {
+    const res = await servirUrl(PDFJS_WASM + nom);
+    expect(res.statusCode).toBe(200);
+    const attendu = fs.readFileSync(require.resolve("pdfjs-dist/wasm/" + nom));
+    expect(Buffer.compare(Buffer.from(res.corps), attendu), "les octets servis ne sont pas ceux du paquet").toBe(0);
+    // Le repli est importé par `import()` : sous un autre type, le navigateur refuse le module.
+    expect(res.entetes["Content-Type"]).toContain(nom.endsWith(".js") ? "text/javascript" : "application/wasm");
+    expect(res.entetes["X-Content-Type-Options"]).toBe("nosniff");
+    expect(res.entetes["Cache-Control"]).toContain("immutable");
+  });
+
+  it.each([
+    ["le scripting PDF, jamais servi", "quickjs-eval.wasm"],
+    ["un chemin qui remonte", "../package.json"],
+    ["un fichier du paquet hors liste", "../legacy/build/pdf.min.mjs"],
+    ["rien", ""],
+  ])("%s : 404", async (_, nom) => {
+    const res = await servirUrl(PDFJS_WASM + nom);
+    expect(res.statusCode, `« ${nom} » a été servi : la liste n'est plus fermée`).toBe(404);
+  });
+
+  it("chaque getDocument du code de page passe wasmUrl", () => {
+    const src = require("./sourceDesPages.cjs").SOURCE_PAGES
+      .split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join("\n");
+    const appels = src.match(/getDocument\(\{[^}]*\}\)/g) || [];
+    // Un comptage vide rendrait le « chacun » vrai de rien : visionneuse, audience, vignettes du fil.
+    expect(appels.length).toBeGreaterThanOrEqual(3);
+    const sans = appels.filter((a) => !/wasmUrl:/.test(a));
+    expect(sans, `getDocument sans wasmUrl : ${sans.join(" | ")}`).toEqual([]);
+  });
+
+  it("une image JPEG 2000 se décode avec les octets servis — et pas sans eux", async () => {
+    const os = require("node:os");
+    const path = require("node:path");
+    const { spawnSync } = require("node:child_process");
+    const dossier = fs.mkdtempSync(path.join(os.tmpdir(), "pdfjs-jpx-"));
+    try {
+      for (const [asset, nom] of [["pdf", "pdf.mjs"], ["pdfworker", "pdf.worker.mjs"]]) {
+        fs.writeFileSync(path.join(dossier, nom), Buffer.from((await servir(asset)).corps));
+      }
+      fs.mkdirSync(path.join(dossier, "wasm"));
+      for (const nom of DECODEURS) {
+        fs.writeFileSync(path.join(dossier, "wasm", nom), Buffer.from((await servirUrl(PDFJS_WASM + nom)).corps));
+      }
+      // Un carré 8×8 rouge (220, 30, 40) en codestream J2K, fabriqué par OpenJPEG 2.5.3, et une page
+      // qui le peint en entier. Aucune fixture, aucun réseau.
+      const j2k = "/0//UQAvAAAAAAAIAAAACAAAAAAAAAAAAAAACAAAAAgAAAAAAAAAAAADBwEBBwEBBwEB/1IADAAAAAEAAwQEAAH/XAANQEBISFBISFBISFD/ZAAlAAFDcmVhdGVkIGJ5IE9wZW5KUEVHIHZlcnNpb24gMi41LjP/kAAKAAAAAAAmAAH/k8+0CAMzz7QICJ/PtAgFyYCAgICAgICAgP/Z";
+      const script = `
+        import { writeSync } from "node:fs";
+        const dire = (e) => { writeSync(1, "ERREUR=" + (e && e.name) + ": " + (e && e.message) + "\\n"); process.exit(2); };
+        process.on("uncaughtException", dire);
+        process.on("unhandledRejection", dire);
+        const pdfjs = await import(${JSON.stringify(path.join(dossier, "pdf.mjs"))});
+        pdfjs.GlobalWorkerOptions.workerSrc = ${JSON.stringify(path.join(dossier, "pdf.worker.mjs"))};
+        const image = Buffer.from(${JSON.stringify(j2k)}, "base64");
+        const contenu = "q 8 0 0 8 0 0 cm /Im0 Do Q";
+        const pdf = Buffer.concat([
+          Buffer.from("%PDF-1.4\\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\\n"
+            + "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 8 8]/Resources<</XObject<</Im0 4 0 R>>>>/Contents 5 0 R>>endobj\\n"
+            + "4 0 obj<</Type/XObject/Subtype/Image/Width 8/Height 8/BitsPerComponent 8/Filter/JPXDecode/Length " + image.length + ">>stream\\n"),
+          image,
+          Buffer.from("\\nendstream endobj\\n5 0 obj<</Length " + contenu.length + ">>stream\\n" + contenu + "\\nendstream endobj\\ntrailer<</Root 1 0 R>>\\n%%EOF"),
+        ]);
+        for (const [cas, wasmUrl] of [["SANS", undefined], ["AVEC", ${JSON.stringify(path.join(dossier, "wasm") + path.sep)}]]) {
+          const tache = pdfjs.getDocument({ data: new Uint8Array(pdf), isEvalSupported: false, verbosity: 0, wasmUrl });
+          const page = await (await tache.promise).getPage(1);
+          const ops = await page.getOperatorList();
+          const id = ops.argsArray[ops.fnArray.indexOf(pdfjs.OPS.paintImageXObject)][0];
+          const img = await Promise.race([new Promise((ok) => page.objs.get(id, ok)), new Promise((ok) => setTimeout(() => ok(null), 10_000))]);
+          writeSync(1, cas + "=" + (img && img.data ? img.width + "x" + img.height + ":" + Array.from(img.data.slice(0, 3)).join(",") : "aucune") + "\\n");
+          await tache.destroy();
+        }
+      `;
+      const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", timeout: 60_000 });
+      const erreur = (r.stdout.match(/^ERREUR=.*$/m) || [r.error ? String(r.error) : `code ${r.status}`])[0];
+      // ⚠️ LE CAS « SANS » D'ABORD : il prouve que ce banc voit le défaut. S'il décodait lui aussi,
+      // un pdf.js futur aurait trouvé ses décodeurs seul, et le cas « AVEC » ne prouverait plus rien.
+      expect(r.stdout, `le banc ne reproduit plus le défaut — ${erreur}`).toContain("SANS=aucune");
+      expect(r.stdout, `l'image JPEG 2000 ne se décode pas avec les octets servis — ${erreur}`).toContain("AVEC=8x8:220,30,40");
+    } finally {
+      fs.rmSync(dossier, { recursive: true, force: true });
+    }
+  }, 90_000);
+});
