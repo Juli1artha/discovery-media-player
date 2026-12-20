@@ -333,3 +333,52 @@ describe("⚠️ 17/12 — « Lecture mesurée » tient avec le titre", () => {
     expect(html).toMatch(/<div class=gid><div class=gtitre>.*<\/div><i>MENTION<\/i><\/div>/);
   });
 });
+
+// ⚠️ AU TÉLÉPHONE, LE TITRE ÉTAIT COUPÉ À 14 CARACTÈRES (retour d'un hôte, 19/12/2026, iPhone). La barre empilait
+// trois lignes — titre, sous-titre, pastille « Lecture mesurée » — et, à droite, le bouton plein, la loupe et « ⋯ ».
+// Sous 640 px : la loupe passe dans « ⋯ », où elle garde son geste (elle ouvre le même champ), et la mention rejoint
+// la ligne du sous-titre, en texte. Elle reste visible sans geste : c'est la mention due au lecteur, pas un ornement.
+// jsdom ne met rien en page : ces essais tiennent la règle et le geste ; la largeur se vérifie dans Chrome.
+describe("⚠️ téléphone (20/12/2026) — la barre laisse la place au titre", () => {
+  const { LECTURE_CSS } = require("../gabarit-lecture.js");
+  const blocTelephone = () => {
+    const i = LECTURE_CSS.indexOf("@media (max-width:640px){");
+    let prof = 0, j = LECTURE_CSS.indexOf("{", i);
+    for (; j < LECTURE_CSS.length; j++) { if (LECTURE_CSS[j] === "{") prof++; else if (LECTURE_CSS[j] === "}" && --prof === 0) break; }
+    return LECTURE_CSS.slice(i, j + 1);
+  };
+  const base = { reglages: reglagesLecture({ gabarit: "lecture" }), embed: true, preview: false, title: "Doc", fileUrl: "/f", allowDownload: true, legalHtml: "", tracked: true };
+
+  it("la loupe a son entrée dans « ⋯ », réservée au téléphone", () => {
+    const html = barreLecture({ ...base, recherche: true });
+    const menu = html.slice(html.indexOf("id=barMenu"));
+    expect(menu).toMatch(/<button type=button class="g-act g-mob" data-t=gFindBtn>Rechercher<\/button>/);
+  });
+
+  it("une image n'a pas de recherche : ni loupe, ni entrée", () => {
+    const html = barreLecture({ ...base, recherche: false });
+    expect(html).not.toContain("gFindBtn");
+  });
+
+  it("sous 640 px, la loupe quitte la barre", () => {
+    expect(blocTelephone()).toMatch(/\.gbar #gFindBtn\{display:none\}/);
+  });
+
+  it("l'entrée du menu ouvre le même champ que la loupe", async () => {
+    await monter({ query: { gabarit: "lecture" } });
+    const entree = document.querySelector('#barMenu [data-t="gFindBtn"]');
+    expect(entree, "l'entrée existe dans la vraie page").toBeTruthy();
+    entree.click();
+    expect(document.getElementById("gFind").classList.contains("open")).toBe(true);
+  });
+
+  it("sous 640 px, la mention suit le sous-titre, en texte et sans fond", () => {
+    const css = blocTelephone();
+    expect(css, "le titre seul sur sa ligne, sous-titre et mention sur la suivante").toMatch(/\.gid \.gtitre\{display:contents\}/);
+    expect(css).toMatch(/body\.g-lecture \.gid \.lgl-pill\{[^}]*background:transparent/);
+    // Ni opacité ni couleur à canal alpha : la mention garde l'encre du sous-titre (#5d6470 sur blanc = 6,0:1).
+    const regle = /body\.g-lecture \.gid \.lgl-pill\{([^}]*)\}/.exec(css)[1];
+    expect(regle).not.toMatch(/opacity/);
+    expect(regle).toMatch(/color:#5d6470/);
+  });
+});

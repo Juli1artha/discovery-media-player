@@ -175,7 +175,7 @@ function barreLecture(o) {
   const titre = `<div class=gtitre><b>${o.title}</b>${sousTitre}</div>`;
   const identite = legalEnBarre ? `<div class=gid>${titre}${legalEnBarre}</div>` : titre;
   return `<div class="bar gbar">${retour}${identite}<div class=gtabs id=gTabs role=tablist aria-label="Documents" hidden></div>${o.isTest ? '<span class=testchip>🎭 Répétition — session de test</span>' : ""}<span class=sp></span>${o.liveBar || ""}${o.preview ? DIRECT_BTN : ""}<span class=gslots id=gSlots>${enBarre.join("")}</span>${o.recherche ? `<button type=button class=ic id=gFindBtn title="Rechercher dans le document (Ctrl+F)" aria-label="Rechercher dans le document" aria-expanded=false aria-controls=gFind>${I.loupe}</button>` : ""}<button type=button class="ic barMore" id=barMore title="Plus d'actions" aria-label="Plus d'actions" aria-haspopup=menu>${I.plus}</button><div class=gprog aria-hidden=true><i id=gProg></i></div>${o.recherche ? rechercheHtml() : ""}</div>
-  <div class="barmenu gmenu" id=barMenu role=menu>${auMenu.join("")}<button type=button id=gTocMenu data-t=gTocBtn hidden>Sommaire</button><button type=button data-t=rotL>Pivoter à gauche</button><button type=button data-t=rotR>Pivoter à droite</button><button type=button data-t=fs>Plein écran</button>${legalAuMenu ? `<div class=gapropos>${legalAuMenu}</div>` : ""}</div>
+  <div class="barmenu gmenu" id=barMenu role=menu>${auMenu.join("")}${o.recherche ? `<button type=button class="g-act g-mob" data-t=gFindBtn>Rechercher</button>` : ""}<button type=button id=gTocMenu data-t=gTocBtn hidden>Sommaire</button><button type=button data-t=rotL>Pivoter à gauche</button><button type=button data-t=rotR>Pivoter à droite</button><button type=button data-t=fs>Plein écran</button>${legalAuMenu ? `<div class=gapropos>${legalAuMenu}</div>` : ""}</div>
   <div class=gcache hidden>${enReserve.join("")}<button type=button id=gTocBtn aria-controls=gToc aria-expanded=false>Sommaire</button><button type=button class=ic id=rotL title="Pivoter à gauche" aria-label="Pivoter le document à gauche">${I.rotL}</button><button type=button class=ic id=rotR title="Pivoter à droite" aria-label="Pivoter le document à droite">${I.rotR}</button><button type=button class=ic id=fs title="Plein écran">${I.fs}</button></div>
   <div class=gpill id=gPill role=toolbar aria-label="Navigation dans le document"><button type=button class=ic id=vignBtn title="Toutes les pages" aria-label="Afficher toutes les pages" aria-pressed=false>${I.pages}</button><span class=gsep></span><button type=button class=ic id=pillPrev title="Page précédente" aria-label="Page précédente">${I.prec}</button><button type=button class=pg id=pg title="Aller à une page" aria-label="Aller à une page"></button><button type=button class=ic id=pillNext title="Page suivante" aria-label="Page suivante">${I.suiv}</button><span class=gsep></span><button type=button class=gfit id=fitBtn aria-pressed=false>Page entière</button><span class=zoom><button type=button id=zout title="Dézoomer" aria-label="Dézoomer">−</button><span id=zlbl>100%</span><button type=button id=zin title="Zoomer" aria-label="Zoomer">+</button></span></div>`;
 }
@@ -296,12 +296,23 @@ const LECTURE_CSS = `
     .gtitre b,.gsub{max-width:40vw}
     /* UNE SEULE LIGNE, MENTION COMPRISE. ⚠️ La base de 90 px est ce qui évite le retour à la ligne : un élément
        flexible passe à la ligne d'après sa largeur de BASE, pas d'après celle qu'il aurait en rétrécissant. */
-    .gid{flex:1 1 90px;flex-direction:column;align-items:flex-start;gap:1px}
-    .gid .gtitre{max-width:100%}
+    /* LE TITRE SEUL SUR SA LIGNE, LE SOUS-TITRE ET LA MENTION SUR LA SUIVANTE (20/12/2026). Trois lignes empilées
+       (titre, « 1 / 3 », pastille) faisaient la barre la plus haute de l'écran. « display:contents » rend le titre et
+       le sous-titre voisins de la mention : une rangée qui passe à la ligne après le titre. */
+    .gid{flex:1 1 90px;flex-flow:row wrap;align-items:baseline;column-gap:6px;row-gap:1px}
+    .gid .gtitre{display:contents}
+    .gid .gtitre b{flex:1 0 100%}
     .gid .gtitre b,.gid .gsub{max-width:100%}
     .gid+.gtabs+.sp,.gid+.gtabs+.testchip+.sp{display:none}
-    body.g-lecture .gid .lgl-pill{position:relative;padding:1px 7px 1px 5px;line-height:1.2;white-space:nowrap}
+    /* LA MENTION EN TEXTE, PAS EN PASTILLE : toujours visible sans geste, elle cesse seulement de peser autant qu'un
+       bouton. Même encre que le sous-titre (#5d6470 sur blanc = 6,0:1), soulignée en pointillé : elle s'ouvre encore. */
+    body.g-lecture .gid .lgl-pill{position:relative;padding:0;background:transparent;color:#5d6470;font-size:12px;line-height:1.25;white-space:nowrap;text-decoration:underline dotted;text-underline-offset:2px}
+    body.g-lecture .gid .lgl-pill:hover,body.g-lecture .gid .lgl[open] .lgl-pill{background:transparent;color:#1b1d22}
+    body.g-lecture .gid .lgl-pill svg{display:none}
+    body.g-lecture .gid:has(.gsub:not([hidden])) .lgl-pill::before{content:"·";display:inline-block;margin-right:6px;text-decoration:none}
     body.g-lecture .gid .lgl-pill::after{content:"";position:absolute;inset:-4px -8px -8px}
+    /* LA LOUPE PASSE DANS « ⋯ » (entrée « Rechercher », même geste) : elle donnait sa place au titre. */
+    body.g-lecture .gbar #gFindBtn{display:none}
   }
   @media (max-width:520px){ body.g-lecture .gbar>.gtitre{display:flex} }
   @media (prefers-reduced-motion:reduce){ .gpill,body.g-lecture .navp,.gprog i{transition:none} }
@@ -359,7 +370,7 @@ const LECTURE_CSS = `
   /* ⚠️ LA LOUPE (#612) A FAIT PASSER « ⋯ » À LA LIGNE SUR TÉLÉPHONE : à 375 px, retour + titre (150 px) + bouton plein
      + loupe + ⋯ demandaient 382 px — la barre passait de 56 à 95 px. Le titre cède la place, il reste coupé net. */
   /* Sur un téléphone étroit, l'icône « i » cède la place au texte de la mention, jamais l'inverse. */
-  @media(max-width:420px){ body.g-lecture .gbar{gap:5px;padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right))} body.g-lecture .gid .lgl-pill{padding-left:7px} body.g-lecture .gid .lgl-pill svg{display:none} .gbar>.gtitre b,.gbar>.gtitre .gsub{max-width:30vw} }
+  @media(max-width:420px){ body.g-lecture .gbar{gap:5px;padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right))} .gbar>.gtitre b,.gbar>.gtitre .gsub{max-width:30vw} }
   ::highlight(pdf-trouve){background-color:rgba(255,196,0,.42)}
   ::highlight(pdf-courant){background-color:rgba(255,128,0,.72)}
   .textLayer .g-trouve{background-color:rgba(255,196,0,.42)}
@@ -424,6 +435,7 @@ const LECTURE_CSS = `
   body.g-sombre .gtoc-e.on{background:#2f333b}
   body.g-sombre .vg.on{border-color:#eef0f3}
   body.g-sombre #load .lpct{color:#aab0bb}
+  @media (max-width:640px){ body.g-sombre .gid .lgl-pill,body.g-sombre .gid .lgl-pill:hover,body.g-sombre .gid .lgl[open] .lgl-pill{background:transparent;color:#aab0bb} body.g-sombre .gid .lgl-pill:hover,body.g-sombre .gid .lgl[open] .lgl-pill{color:#eef0f3} }
 `;
 
 module.exports = { reglagesLecture, barreLecture, actionsDeLecture, contactDuLien, mailtoContact, sommaireHtml, LECTURE_CSS };
