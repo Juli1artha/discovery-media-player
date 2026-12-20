@@ -12,6 +12,29 @@ the notes there are this file's section for that version.
 
 ## [Unreleased]
 
+## [0.1.192] — 2026-12-20
+
+### Changed
+
+- **Au téléphone, la barre de lecture laisse la place au titre.** Sous 640 px, le gabarit « lecture » empilait trois
+  lignes (titre, sous-titre, pastille « Lecture mesurée ») et coupait le titre à 14 caractères. La loupe passe dans
+  « ⋯ » (entrée « Rechercher », même champ) ; la mention rejoint la ligne du sous-titre, en texte, à l'encre du
+  sous-titre — toujours visible sans geste. Rien ne change sur écran large, ni au contrat de l'hôte.
+  ([#670](https://github.com/Juli1artha/discovery-media-player/issues/670))
+
+### Fixed
+
+- **Un document aux pages de tailles mêlées ne saute plus au défilement.** La visionneuse supposait que toutes les pages
+  avaient la hauteur de la première : une double page au milieu d'un document en portrait décalait tout ce qui suivait,
+  la lecture sautait de plusieurs centaines de pixels et des pages restaient grises. Chaque page a désormais sa hauteur,
+  lue sur le PDF (1 000 pages au plus), et la position de lecture reste ancrée quand les tailles arrivent. Un
+  redimensionnement qui ne change que la hauteur (la barre d'adresse d'un téléphone qui se replie) ne reconstruit plus
+  rien. ([#665](https://github.com/Juli1artha/discovery-media-player/issues/665))
+- **L'attente d'une page n'affiche plus « Page N ».** Le texte se lisait comme un numéro de page imprimé dans le document.
+  L'emplacement reste muet à l'écran, prend une teinte tirée des pages déjà dessinées, et se dit aux lecteurs d'écran
+  (« Page N, en chargement », `aria-busy`) ; son reflet s'arrête sous `prefers-reduced-motion`.
+  ([#667](https://github.com/Juli1artha/discovery-media-player/issues/667))
+
 ## [0.1.191] — 2026-12-18
 
 Second train of the day, by the maintainer's decision: outside the one-per-day pace of
@@ -8232,7 +8255,8 @@ its own.
 - `branding.forKey` dropped the `name` it promised — the fallback shown when a logo fails to
   load. It now reaches the page as the image's alternative text.
 
-[Unreleased]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.191...HEAD
+[Unreleased]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.192...HEAD
+[0.1.192]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.191...v0.1.192
 [0.1.191]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.190...v0.1.191
 [0.1.190]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.189...v0.1.190
 [0.1.189]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.188...v0.1.189
