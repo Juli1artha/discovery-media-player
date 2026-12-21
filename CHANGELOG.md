@@ -12,6 +12,20 @@ the notes there are this file's section for that version.
 
 ## [Unreleased]
 
+## [0.1.193] — 2026-12-21
+
+### Fixed
+
+- **Les images JPEG 2000 et JBIG2 s'affichent dans les PDF.** Aucun appel à `getDocument` ne passait `wasmUrl` :
+  pdf.js cherchait `openjpeg.wasm` à un chemin faux, puis son repli JS au même chemin, et sautait l'image sans un mot
+  — la page se dessinait avec son titre et ses cadres, et un rectangle vide à la place de la photo (constaté sur un
+  diagnostic amiante de 42 pages). Les quatre décodeurs (`openjpeg.wasm`, `jbig2.wasm` et leurs deux replis
+  `_nowasm_fallback.js`) sont servis depuis notre origine par une nouvelle valeur, `GET /api/doc?asset=pdfwasm&f=/<fichier>`,
+  sur une **liste fermée** ; le scripting PDF (`quickjs-eval.*`) et les profils ICC (`qcms_bg.wasm`) ne le sont
+  volontairement pas. La visionneuse, l'audience et les vignettes du fil passent `wasmUrl`. Rien ne change au contrat
+  de l'hôte : même route, une valeur d'`asset` de plus.
+  ([#673](https://github.com/Juli1artha/discovery-media-player/pull/673))
+
 ## [0.1.192] — 2026-12-20
 
 ### Changed
@@ -8255,7 +8269,8 @@ its own.
 - `branding.forKey` dropped the `name` it promised — the fallback shown when a logo fails to
   load. It now reaches the page as the image's alternative text.
 
-[Unreleased]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.192...HEAD
+[Unreleased]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.193...HEAD
+[0.1.193]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.192...v0.1.193
 [0.1.192]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.191...v0.1.192
 [0.1.191]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.190...v0.1.191
 [0.1.190]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.189...v0.1.190
