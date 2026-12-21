@@ -292,6 +292,9 @@ describe("les décodeurs d'images de pdf.js sont servis, et chaque page les anno
     ["un chemin qui remonte", "../package.json"],
     ["un fichier du paquet hors liste", "../legacy/build/pdf.min.mjs"],
     ["rien", ""],
+    // Les noms qu'un objet JS porte déjà : la clé du cache ne doit jamais venir de l'URL.
+    ["le prototype", "__proto__"],
+    ["le constructeur", "constructor"],
   ])("%s : 404", async (_, nom) => {
     const res = await servirUrl(PDFJS_WASM + nom);
     expect(res.statusCode, `« ${nom} » a été servi : la liste n'est plus fermée`).toBe(404);

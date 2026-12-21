@@ -752,17 +752,28 @@ async function handlerMesure(req, res) {
     // (le scripting PDF, que nous ne servons nulle part) et `qcms_bg.wasm` (profils de couleur ICC,
     // pdf.js retombe sur l'espace de repli sans lui — une nuance de teinte, pas une image perdue).
     if (req.method === "GET" && String(q.asset || "") === "pdfwasm") {
-      const nom = String(q.f || "").replace(/^\//, "");
+      const demande = String(q.f || "").replace(/^\//, "");
+      // ⚠️ LA CLÉ DU CACHE EST UNE CONSTANTE DE LA LISTE, JAMAIS `demande`. Indexer le cache par ce
+      // que l'URL apporte, c'est écrire dans un objet sous un nom choisi par le visiteur (CodeQL,
+      // « remote property injection ») : `Object.create(null)` en ôte le prototype, pas le principe.
+      // Ici la requête ne sert qu'à CHOISIR parmi quatre littéraux ; hors liste, on refuse avant de
+      // toucher au cache.
+      const nom = demande === "openjpeg.wasm" ? "openjpeg.wasm"
+        : demande === "openjpeg_nowasm_fallback.js" ? "openjpeg_nowasm_fallback.js"
+        : demande === "jbig2.wasm" ? "jbig2.wasm"
+        : demande === "jbig2_nowasm_fallback.js" ? "jbig2_nowasm_fallback.js"
+        : null;
+      if (!nom) { refuserEnTexte(res, 404, "actif indisponible"); return; }
       if (!global.__decodeursPdfjs) global.__decodeursPdfjs = Object.create(null);
       let octets = global.__decodeursPdfjs[nom] || null;
       if (!octets) {
-        let fichier = null;
         try {
+          let fichier;
           if (nom === "openjpeg.wasm") fichier = require.resolve("pdfjs-dist/wasm/openjpeg.wasm");
           else if (nom === "openjpeg_nowasm_fallback.js") fichier = require.resolve("pdfjs-dist/wasm/openjpeg_nowasm_fallback.js");
           else if (nom === "jbig2.wasm") fichier = require.resolve("pdfjs-dist/wasm/jbig2.wasm");
-          else if (nom === "jbig2_nowasm_fallback.js") fichier = require.resolve("pdfjs-dist/wasm/jbig2_nowasm_fallback.js");
-          if (fichier) octets = global.__decodeursPdfjs[nom] = require("node:fs").readFileSync(fichier);
+          else fichier = require.resolve("pdfjs-dist/wasm/jbig2_nowasm_fallback.js");
+          octets = global.__decodeursPdfjs[nom] = require("node:fs").readFileSync(fichier);
         } catch { /* dépendance absente, ou non embarquée par l'hôte */ }
       }
       if (!octets) { refuserEnTexte(res, 404, "actif indisponible"); return; }
