@@ -3,7 +3,7 @@
 // EXTRAIT DE handler.js (refactor lot 2, 19/08/2026) — texte déplacé À L'IDENTIQUE. Reste à
 // PLAT dans server/ (les gardes de forge ciblent server/*.js).
 const { esc, jsonPourScript } = require("./texte");
-const { PDFJS, PDFJS_WORKER, TIERS, balise } = require("./tiers");
+const { PDFJS, PDFJS_WORKER, PDFJS_WASM, TIERS, balise } = require("./tiers");
 const { LIVE_CSS, LIVE_BAR, LIVE_PANEL, LIVE_JS } = require("./gabarit-live");
 const { MAP_CSS, MAP_MARKUP, MAP_JS } = require("./gabarit-carte");
 const { legalFooter, LEGAL_CSS } = require("./gabarit-legal");
@@ -20,7 +20,7 @@ function presentHtml(pres, nonce, logoUrl, supaUrl, supaKey) {
   const presenter = esc(pres.presenter_name || "");
   const logo = esc(logoUrl || "");
   const fileUrl = `/api/doc?present=${encodeURIComponent(pres.slug)}&file=1`;
-  const cfg = jsonPourScript({ fileUrl, docUrl: pres.file_url, pdfjs: PDFJS, pdfjsWorker: PDFJS_WORKER, slug: pres.slug, fileName: pres.file_name || "", page: pres.current_page || 1, rotation: pres.view_rotation || 0, active: pres.active !== false, content: pres.content || null, supaUrl, supaKey, title: pres.doc_title || pres.file_name || "Document" });
+  const cfg = jsonPourScript({ fileUrl, docUrl: pres.file_url, pdfjs: PDFJS, pdfjsWorker: PDFJS_WORKER, pdfjsWasm: PDFJS_WASM, slug: pres.slug, fileName: pres.file_name || "", page: pres.current_page || 1, rotation: pres.view_rotation || 0, active: pres.active !== false, content: pres.content || null, supaUrl, supaKey, title: pres.doc_title || pres.file_name || "Document" });
   return `<!doctype html><html lang=fr><head><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1,maximum-scale=3">
 <meta name=robots content="noindex,nofollow">
@@ -230,7 +230,7 @@ function presentHtml(pres, nonce, logoUrl, supaUrl, supaKey) {
     function load(){
       var monDoc=docGen;
       if(estImage()){ chargerImage(monDoc); return; }
-      var t=pdfjsLib.getDocument({url:CFG.fileUrl,isEvalSupported:false});
+      var t=pdfjsLib.getDocument({url:CFG.fileUrl,isEvalSupported:false,wasmUrl:CFG.pdfjsWasm});
       chargement=t;
       t.promise.then(function(pdf){
         // Une bascule est survenue pendant le chargement : ce document n'est plus attendu, et le
@@ -325,7 +325,7 @@ function presentHtml(pres, nonce, logoUrl, supaUrl, supaKey) {
   })();
   </script>
   <script nonce="${nonce}">
-  var LIVECFG=${jsonPourScript({ supaUrl: supaUrl || "", supaKey: supaKey || "", hostAuthKey: cleSessionHote(), liveAuthKey: CLE_SESSION_PLAYER, guestKey: CLE_INVITE })};var GMAPS_KEY=${jsonPourScript((PLAYER.config && PLAYER.config.mapsKey) || "")};
+  var LIVECFG=${jsonPourScript({ pdfjsWasm: PDFJS_WASM, supaUrl: supaUrl || "", supaKey: supaKey || "", hostAuthKey: cleSessionHote(), liveAuthKey: CLE_SESSION_PLAYER, guestKey: CLE_INVITE })};var GMAPS_KEY=${jsonPourScript((PLAYER.config && PLAYER.config.mapsKey) || "")};
   ${LIVE_JS}
   ${MAP_JS}
   (function(){

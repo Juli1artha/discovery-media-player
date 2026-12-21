@@ -95,4 +95,20 @@ const PDFJS_BUILD = "legacy";
 const PDFJS = "/api/doc?asset=pdf&v=" + PDFJS_VERSION + "-" + PDFJS_BUILD;
 const PDFJS_WORKER = "/api/doc?asset=pdfworker&v=" + PDFJS_VERSION + "-" + PDFJS_BUILD;
 
-module.exports = { SUPAJS, LEAFLET, MAPS_VERSION, TIERS, balise, PDFJS_VERSION, PDFJS_BUILD, PDFJS, PDFJS_WORKER };
+// ⚠️ SANS SES DÉCODEURS WEBASSEMBLY, PDF.JS SAUTE LES IMAGES EN SILENCE (20/12/2026). Les images
+// JPEG 2000 (JPXDecode, fréquentes dans les rapports de diagnostic et les plaquettes) et JBIG2 (scans
+// noir et blanc) se décodent par `openjpeg.wasm` / `jbig2.wasm`, que pdf.js va chercher à
+// `${wasmUrl}${fichier}`. Aucun `getDocument` ne passait `wasmUrl` : il cherchait donc
+// `nullopenjpeg.wasm`, puis son repli JS au même chemin faux, levait « OpenJPEG failed to
+// initialize » dans le worker, et dessinait la page SANS l'image — le texte, les cadres, un trou à la
+// place de la photo. Aucune erreur côté page. Constaté par un hôte sur un diagnostic amiante : la
+// vignette qu'il dessine lui-même côté serveur montrait la photo, notre page l'effaçait en la remplaçant.
+//
+// ⚠️ LE PRÉFIXE FINIT PAR « / », ET C'EST UNE VALEUR DE REQUÊTE. pdf.js refuse un `wasmUrl` qui ne
+// finit pas par « / » (« Invalid factory url ») et y colle le nom du fichier. La route n'a qu'un
+// chemin, `/api/doc` — un hôte ne la monte pas plus profond : le nom du fichier entre donc dans `f`,
+// précédé de ce « / » obligatoire (`…&f=/openjpeg.wasm`). La route le lit contre une liste fermée.
+// Le build n'entre pas dans l'URL : `wasm/` est le même pour `build/` et `legacy/`.
+const PDFJS_WASM = "/api/doc?asset=pdfwasm&v=" + PDFJS_VERSION + "&f=/";
+
+module.exports = { SUPAJS, LEAFLET, MAPS_VERSION, TIERS, balise, PDFJS_VERSION, PDFJS_BUILD, PDFJS, PDFJS_WORKER, PDFJS_WASM };

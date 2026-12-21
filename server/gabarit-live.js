@@ -369,12 +369,14 @@ var Live=(function(){
     var t=vignFile.shift(); vignActifs++;
     t().catch(function(){}).then(function(){ vignActifs--; vignSuivante(); });
   }
+  // wasmUrl : sans lui, une piece jointe dont la couverture est en JPEG 2000 donnait une vignette sans
+  // image (cf. PDFJS_WASM, tiers.js). Lu avec garde, comme ORIGINES_AV : sans LIVECFG, la vignette se fait quand meme.
   function vignCharger(url){
     if(vignEnVol[url])return vignEnVol[url];              // meme URL deja en vol : on partage
     var p=new Promise(function(resoudre,rejeter){
       vignFile.push(function(){
         if(!window.pdfjsLib)return Promise.reject(new Error('pdf.js absent'));
-        return pdfjsLib.getDocument({url:url,isEvalSupported:false}).promise.then(function(pdf){
+        return pdfjsLib.getDocument({url:url,isEvalSupported:false,wasmUrl:(typeof LIVECFG!=='undefined'&&LIVECFG.pdfjsWasm)||undefined}).promise.then(function(pdf){
           return pdf.getPage(1).then(function(pg){
             var v0=pg.getViewport({scale:1}), sc=Math.min(1.6,208/v0.width), vp=pg.getViewport({scale:sc});
             var cv=document.createElement('canvas'); cv.width=Math.ceil(vp.width); cv.height=Math.ceil(vp.height);

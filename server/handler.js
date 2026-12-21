@@ -742,6 +742,51 @@ async function handlerMesure(req, res) {
       return;
     }
 
+    // ── DÉCODEURS D'IMAGES DE PDF.JS (`?asset=pdfwasm&f=/<fichier>`) ─────────────────────────────
+    // Sans eux, une image JPEG 2000 ou JBIG2 est sautée sans un mot (cf. `PDFJS_WASM`, tiers.js).
+    // ⚠️ UNE LISTE FERMÉE, PAS UN DOSSIER. `f` vient de l'URL : le lire comme un chemin ouvrirait la
+    // lecture du disque. Et les chemins sont en toutes lettres, comme ceux d'au-dessus, pour que le
+    // traceur d'un hôte sans serveur les embarque. Les deux `_nowasm_fallback.js` sont les replis
+    // JS que pdf.js importe quand le WebAssembly ne s'instancie pas (CSP du worker, vieux moteur) :
+    // plus lents, mais l'image s'affiche. Absents de la liste, volontairement : `quickjs-eval.*`
+    // (le scripting PDF, que nous ne servons nulle part) et `qcms_bg.wasm` (profils de couleur ICC,
+    // pdf.js retombe sur l'espace de repli sans lui — une nuance de teinte, pas une image perdue).
+    if (req.method === "GET" && String(q.asset || "") === "pdfwasm") {
+      const demande = String(q.f || "").replace(/^\//, "");
+      // ⚠️ LA CLÉ DU CACHE EST UNE CONSTANTE DE LA LISTE, JAMAIS `demande`. Indexer le cache par ce
+      // que l'URL apporte, c'est écrire dans un objet sous un nom choisi par le visiteur (CodeQL,
+      // « remote property injection ») : `Object.create(null)` en ôte le prototype, pas le principe.
+      // Ici la requête ne sert qu'à CHOISIR parmi quatre littéraux ; hors liste, on refuse avant de
+      // toucher au cache.
+      const nom = demande === "openjpeg.wasm" ? "openjpeg.wasm"
+        : demande === "openjpeg_nowasm_fallback.js" ? "openjpeg_nowasm_fallback.js"
+        : demande === "jbig2.wasm" ? "jbig2.wasm"
+        : demande === "jbig2_nowasm_fallback.js" ? "jbig2_nowasm_fallback.js"
+        : null;
+      if (!nom) { refuserEnTexte(res, 404, "actif indisponible"); return; }
+      if (!global.__decodeursPdfjs) global.__decodeursPdfjs = Object.create(null);
+      let octets = global.__decodeursPdfjs[nom] || null;
+      if (!octets) {
+        try {
+          let fichier;
+          if (nom === "openjpeg.wasm") fichier = require.resolve("pdfjs-dist/wasm/openjpeg.wasm");
+          else if (nom === "openjpeg_nowasm_fallback.js") fichier = require.resolve("pdfjs-dist/wasm/openjpeg_nowasm_fallback.js");
+          else if (nom === "jbig2.wasm") fichier = require.resolve("pdfjs-dist/wasm/jbig2.wasm");
+          else fichier = require.resolve("pdfjs-dist/wasm/jbig2_nowasm_fallback.js");
+          octets = global.__decodeursPdfjs[nom] = require("node:fs").readFileSync(fichier);
+        } catch { /* dépendance absente, ou non embarquée par l'hôte */ }
+      }
+      if (!octets) { refuserEnTexte(res, 404, "actif indisponible"); return; }
+      res.statusCode = 200;
+      // ⚠️ Le repli est chargé par `import()` : un module servi sous un autre type est refusé.
+      res.setHeader("Content-Type", nom.endsWith(".js") ? "text/javascript; charset=utf-8" : "application/wasm");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      res.setHeader("Content-Length", String(octets.length));
+      res.end(octets);
+      return;
+    }
+
     // ── CARTE D'IDENTITÉ (`?contract=1`) ─────────────────────────────────────────────────────
     // La règle 4 du contrat demande à l'hôte d'épingler la version qu'il vise et de le VÉRIFIER.
     // Sans point d'interrogation, cette règle était une intention : un hôte ne pouvait pas écrire
