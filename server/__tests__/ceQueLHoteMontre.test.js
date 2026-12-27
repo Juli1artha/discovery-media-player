@@ -145,7 +145,7 @@ function retirerLesFantomes() {
 }
 afterAll(() => retirerLesFantomes());
 
-let hote = null, envoyes = [], images = [];
+let hote = null, envoyes = [], images = [], observations = 0;
 const vider = (ms = 20) => new Promise((r) => armerOrigine(r, ms));
 /** Attend qu'une condition tienne (2 s au plus) : sous la suite entière, une durée fixe ne suffit pas toujours. */
 async function attendre(cond, quoi) {
@@ -173,7 +173,8 @@ function doublureImage(echoue) {
       get: () => s,
       set: (v) => {
         s = String(v); images.push(s);
-        armerOrigine(() => {
+        // `setTimeout`, pas `armerOrigine` : la réponse appartient à la page, elle doit mourir avec elle.
+        setTimeout(() => {
           if (echoue(s)) { if (i.onerror) i.onerror(); return; }
           Object.defineProperty(i, "naturalWidth", { value: 1600, configurable: true });
           Object.defineProperty(i, "naturalHeight", { value: 900, configurable: true });
@@ -194,13 +195,14 @@ async function monter(share, { pdfLent = false, avantChargement = null, echoue =
   window.pdfjsLib = fauxPdfjs(3);
   window.HTMLCanvasElement.prototype.getContext = () => ({ getImageData: () => ({ data: new Uint8ClampedArray(4) }) });
   // Toute page observée est déclarée visible : c'est à ce moment seulement que la page pose son <img>.
-  window.IntersectionObserver = function (rappel) { this.observe = (el) => armerOrigine(() => rappel([{ target: el, isIntersecting: true }]), 0); this.unobserve = () => {}; this.disconnect = () => {}; };
+  // ⚠️ `setTimeout`, pas `armerOrigine` : ce rappel appartient à la page, `retirerLesFantomes` doit pouvoir l'annuler.
+  window.IntersectionObserver = function (rappel) { this.observe = (el) => { observations += 1; setTimeout(() => rappel([{ target: el, isIntersecting: true }]), 0); }; this.unobserve = () => {}; this.disconnect = () => {}; };
   window.HTMLElement.prototype.scrollIntoView = function () {};
   const scroll = document.getElementById("scroll");
   Object.defineProperty(scroll, "clientHeight", { value: 500, configurable: true });
   Object.defineProperty(scroll, "clientWidth", { value: 900, configurable: true });
   // Ce qui part vers la mesure : le transport de repli (`fetch`), sendBeacon retiré pour le relever en clair.
-  envoyes = []; images = [];
+  envoyes = []; images = []; observations = 0;
   Object.defineProperty(window.navigator, "sendBeacon", { value: undefined, configurable: true });
   window.fetch = (url, o) => {
     try { const b = JSON.parse((o && o.body) || "null"); if (b && b.event) envoyes.push(b); } catch { /* autre appel */ }
@@ -221,6 +223,20 @@ async function monter(share, { pdfLent = false, avantChargement = null, echoue =
 }
 
 describe("⚠️ `prepare=1` — rien n'est mesuré avant `show`", () => {
+  // Rouge par intermittence jusqu'au 27/12/2026 (« expected [ 'page' ] to deeply equal [] ») : sous charge, l'essai
+  // précédent finissait avant les rappels de SON observateur, et sa page 3 arrivait dans le relevé de l'essai suivant.
+  // Ici le retard est certain : on ne rend la main qu'aux microtâches, donc aucun minuteur n'a pu passer.
+  it("⚠️ banc : une page démontée n'écrit plus dans le relevé de la suivante", async () => {
+    const premiere = monter(lien());
+    for (let i = 0; i < 1000 && !observations; i += 1) await Promise.resolve();
+    expect(observations, "la première page est observée, ses rappels attendent").toBeGreaterThan(0);
+    expect(evenements(), "et elle est mesurée").toEqual(["open"]);
+    await monter(lien({ prepare: "1" }));
+    await premiere;
+    await attendre(() => window.__n === 3, "le document est chargé");
+    await vider(100);
+    expect(evenements()).toEqual([]);
+  });
   it("sans `prepare`, l'ouverture part au chargement, comme toujours", async () => {
     await monter(lien());
     await attendre(() => evenements().includes("open"), "l'ouverture part");
