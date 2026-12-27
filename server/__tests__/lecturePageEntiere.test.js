@@ -227,3 +227,35 @@ describe("⚠️ #593 — flèches et aller à une page", () => {
     expect(echapAuDocument).toBe(0);
   });
 });
+
+describe("⚠️ gabarit lecture — ni filet de la page suivante, ni image collée en haut (24/12)", () => {
+  const LECTURE = { gabarit: "lecture", fit: "auto" };
+  // Le cadre utile fait 884 × 484 ; ces proportions laissent, sous la page, l'écart de 16 px puis un filet.
+  const FILET = { width: 1000, height: 520 };     // page de 460 px : 500 - 8 - 460 - 16 = 16 px de page 2
+  const ecart = () => document.getElementById("pages").style.gap;
+
+  it("l'écart entre les pages grandit pour cacher le filet, et ne bouge pas au zoom", async () => {
+    const V = await monter({ query: LECTURE, vp: FILET });
+    expect(largeurPage()).toBe(884);
+    expect(ecart()).toBe("40px");
+    V.zoom = 2;
+    V.build();
+    expect(ecart(), "l'ancrage du zoom compte les écarts comme fixes").toBe("40px");
+  });
+
+  it("la page suivante bien visible garde l'écart ordinaire, et l'ancien gabarit aussi", async () => {
+    await monter({ query: LECTURE, vp: { width: 1000, height: 300 } });
+    expect(ecart()).toBe("");
+    await monter({ query: { fit: "auto" }, vp: { width: 1000, height: 530 } });
+    expect(ecart()).toBe("");
+  });
+
+  it("une page seule est centrée ; plusieurs pages, ou l'ancien gabarit, non", async () => {
+    await monter({ query: LECTURE, vp: FILET, total: 1 });
+    expect(document.body.classList.contains("seule")).toBe(true);
+    await monter({ query: LECTURE, vp: FILET, total: 3 });
+    expect(document.body.classList.contains("seule")).toBe(false);
+    await monter({ query: { fit: "auto" }, vp: FILET, total: 1 });
+    expect(document.body.classList.contains("seule")).toBe(false);
+  });
+});

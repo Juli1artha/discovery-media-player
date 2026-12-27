@@ -23,6 +23,7 @@ import { LARGEUR_DE_LECTURE, plafondDeLecture,
   clampPage,
   clampZoom,
   fitWidth,
+  ecartEntrePages,
   isImageDocument,
   progressPercent,
   rotationEffective,
@@ -658,5 +659,39 @@ describe("⚠️ la colonne : des positions cumulées quand les pages n'ont pas 
     expect(22 + colonne[n + 1] - 16).toBeGreaterThan(plafond);
     expect(n, "deux fois plus de pages qu'au pas de la couverture").toBeGreaterThan(pagesAtteignables({ ...G, total }, plafond));
     expect(pagesAtteignables({ ...G, total: 3, colonne: colonneDeHauteurs([0, 5000, 10, 10], 3, 10, 16) }, 1000), "même la première déborde").toBe(1);
+  });
+});
+
+describe("ecartEntrePages — aucun filet de la page suivante", () => {
+  // Constaté chez un hôte le 24/12/2026 : A4 couché, 2 px de la page 2 sous la couverture, 0 à 34 px selon la fenêtre.
+  const HAUT = 8, PAGE = 849;
+  const depasse = (cadre: number, depart: number, reserve = 0) =>
+    cadre - depart - PAGE - ecartEntrePages({ hauteurCadre: cadre, hauteurElement: PAGE, decalageHaut: HAUT, reserve });
+
+  it("de 600 à 1300 px de haut, la page 2 est cachée ou dépasse d'au moins 24 px — à l'ouverture", () => {
+    let caches = 0;
+    for (let cadre = 600; cadre <= 1300; cadre += 1) {
+      const d = depasse(cadre, HAUT);
+      if (d > 0) expect(d, `cadre de ${cadre} px`).toBeGreaterThanOrEqual(24);
+      if (cadre - HAUT - PAGE - 16 > 0 && d <= 0) caches += 1;
+    }
+    expect(caches, "le balayage traverse bien les hauteurs où un filet paraissait").toBeGreaterThan(20);
+  });
+
+  it("et après un saut de page, quand la page est à ras du cadre", () => {
+    for (let cadre = 600; cadre <= 1300; cadre += 1) {
+      const d = depasse(cadre, 0);
+      if (d > 0) expect(d, `cadre de ${cadre} px`).toBeGreaterThanOrEqual(24);
+    }
+  });
+
+  it("ce qui passerait sous une pastille flottante est caché aussi", () => {
+    expect(depasse(PAGE + 16 + 50, HAUT, 50)).toBeLessThanOrEqual(0);
+    expect(depasse(PAGE + 16 + 50, HAUT)).toBe(42);
+  });
+
+  it("sinon l'écart ordinaire : page plus haute que le cadre, page suivante bien visible, mesure absente", () => {
+    for (const [cadre, page] of [[600, 849], [1300, 849], [0, 849], [600, 0], [NaN, 849], [600, undefined]] as const)
+      expect(ecartEntrePages({ hauteurCadre: cadre, hauteurElement: page, decalageHaut: HAUT })).toBe(16);
   });
 });

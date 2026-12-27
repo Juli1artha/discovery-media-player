@@ -714,11 +714,11 @@ describe.skipIf(!chrome && !process.env.CI)("la page démarre dans un vrai navig
   // ⚠️ LOIN DANS LE DOCUMENT, LE ZOOM CHANGEAIT DE PAGE (27/12/2026). Le banc ci-dessus vise la page 2 : ses pages
   // existent déjà après la reconstruction. Page 9 sur 11, le défilement était posé JUSTE (8360), sur un cadre où
   // seules les pages 1 à 4 existaient ; en les remplaçant à l'image suivante, la visionneuse le perdait (5258, page 6).
-  async function plaquette() {
+  async function plaquette(slug = SLUG_PLAQUETTE) {
     const ctx = await navigateur.newContext({ viewport: { width: 1217, height: 930 } });
     const p = await ctx.newPage();
     await p.addInitScript(() => { window.PlayerBot = { init: (v) => { window.__viewerEssai = v; } }; });
-    await p.goto(`http://127.0.0.1:${port}/doc/${SLUG_PLAQUETTE}?gabarit=lecture&fit=auto`, { waitUntil: "load" });
+    await p.goto(`http://127.0.0.1:${port}/doc/${slug}?gabarit=lecture&fit=auto`, { waitUntil: "load" });
     await p.waitForFunction(() => !!document.querySelector("#pages .page canvas"), { timeout: 25_000 });
     return { ctx, p };
   }
@@ -768,6 +768,28 @@ describe.skipIf(!chrome && !process.env.CI)("la page démarre dans un vrai navig
       });
     }
   }
+
+  // L'écart entre pages peut grandir pour cacher un filet de la suivante, et une page seule se centre (#677) : deux
+  // géométries que l'ancrage du zoom doit suivre. Le premier contrôle dit que la plaquette exerce bien la première.
+  it("la plaquette de ces essais a bien un écart agrandi entre ses pages", async () => {
+    const { ctx, p } = await plaquette();
+    expect(await p.evaluate(() => parseFloat(getComputedStyle(document.getElementById("pages")).rowGap))).toBeGreaterThan(16);
+    await ctx.close();
+  });
+  for (const geste of ["clavier", "molette"]) it(`une page seule, centrée, garde le point visé au zoom (${geste})`, async () => {
+    const { ctx, p } = await plaquette(SLUG_PDF);
+    expect(await p.evaluate(() => document.body.classList.contains("seule"))).toBe(true);
+    const y = geste === "clavier" ? await p.evaluate(() => document.getElementById("scroll").clientHeight / 2) : 380;
+    const depart = await pageSousLePoint(p, y);
+    for (let i = 0; i < 3; i++) {
+      if (geste === "clavier") await p.keyboard.press("+"); else await pincer(p, { x: 600, y, dy: -40, n: 1 });
+      await pause(500);
+    }
+    expect(parseInt(await etiquette(p), 10)).toBeGreaterThan(150);
+    const v = await pageSousLePoint(p, y);
+    expect(Math.abs(v.part - depart.part) * v.h, "fuite du point visé, en px").toBeLessThanOrEqual(3);
+    await ctx.close();
+  });
 
   // Sans ancrage du navigateur aussi : Safari n'en a pas, et la hauteur provisoire y bornait le défilement de même.
   for (const ancrage of ["auto", "none"]) it(`⚠️ un grand saut de défilement arrive où il est demandé (overflow-anchor: ${ancrage})`, async () => {

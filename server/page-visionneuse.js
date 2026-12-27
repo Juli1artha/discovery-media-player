@@ -201,7 +201,7 @@ function viewerHtml(share, nonce, logoUrl, pitch) {
   @keyframes phLueur{to{transform:translateX(100%)}}
   @media (prefers-reduced-motion: reduce){.ph::after{animation:none;display:none}}
 ${LEGAL_CSS}
-  ${lecture ? LECTURE_CSS + "\n  #pages{padding:8px}" : ""}
+  ${lecture ? LECTURE_CSS + "\n  #pages{padding:8px}\n  body.seule:not(.onepage) #pages{min-height:100%;box-sizing:border-box;justify-content:center}" : ""}
   /* Loader (moderne) : couvre la zone, logo + barre de progression réelle, puis fondu. */
   #load{position:absolute;inset:0;background:#fff;display:flex;align-items:center;justify-content:center;z-index:6;transition:opacity .4s ease}
   #load.hide{opacity:0;pointer-events:none}
@@ -447,7 +447,7 @@ ${LEGAL_CSS}
     function poserAjustement(){ var d=CFG.fit||(CFG.lecture?'auto':''); ajust=Player.viewer.ajustementInitial(d,firstAspect,numPages); plafond=CFG.lecture?Player.viewer.plafondDeLecture(d,ajust):undefined; majAjustement(); placerPastille(); }
     // Le gabarit « lecture » ouvre en auto quand l hote ne precise rien : c est lui qui a ete pense pour
     // la page entiere. L ancien gabarit, lui, reste en largeur sans ?fit= — rien ne change pour qui ne demande rien.
-    function majAjustement(){ document.body.classList.toggle('fit-page',ajust==='page'); document.body.classList.toggle('multi',numPages>1);
+    function majAjustement(){ document.body.classList.toggle('fit-page',ajust==='page'); document.body.classList.toggle('multi',numPages>1); document.body.classList.toggle('seule',pageSeule());
       var fb=document.getElementById('fitBtn'); if(fb){ var entiere=ajust==='page'; fb.textContent=entiere?'Largeur':'Page entière'; fb.setAttribute('aria-pressed',entiere?'true':'false'); fb.setAttribute('aria-label',entiere?'Ajuster à la largeur':'Afficher la page entière'); } }
     // LA BASCULE EN COURS DE LECTURE (#595) : #594 ne posait l ajustement qu a l ouverture, et la touche 0
     // revient au zoom 1 sans changer d ajustement. Le bouton de la pastille passe de l un a l autre en
@@ -493,7 +493,7 @@ ${LEGAL_CSS}
     // La teinte de chaque page dessinee (relevee une fois), et leur moyenne : le fond des pages qui attendent.
     var teintes=Object.create(null), teinteSomme=[0,0,0], teinteN=0;
     var largeurConstruite=0;   // la largeur de page du dernier build() : un resize qui ne la change pas ne reconstruit rien
-    var MARGE_VIRTUELLE=3, ESPACE_PAGES=16, HAUT_PAGES=CFG.lecture?8:22; // = CSS #pages (gap, padding-top)
+    var MARGE_VIRTUELLE=3, ESPACE_PAGES=Player.viewer.ECART_PAGES, HAUT_PAGES=CFG.lecture?8:22; // = CSS #pages (gap, padding-top) ; l ecart est repose a chaque build()
     var VIGN_MARGE_VIRTUELLE=4, ESPACE_VIGN=10, HAUT_VIGN=12, VIGN_BORDURE=4; // = CSS .vign-in / .vg
     var pagesAvant=null, pagesApres=null, vignAvant=null, vignApres=null, rafPages=0, rafVign=0;
     var tacheDoc=null, docGen=0, tChargement=null, DELAI_CHARGEMENT_MS=120000;
@@ -1035,13 +1035,16 @@ ${LEGAL_CSS}
     // 16 px entre chaque page : cent pages font plus de 1500 px qui ne grandissent PAS avec le zoom. Les
     // compter comme proportionnels projette le lecteur trop bas, d autant plus qu il est loin dans le
     // document.
-    // Le gabarit lecture a 8 px de marge, pas 22 : les compter a 22 faisait fuir le point vise de 4 px par cran.
-    function partFixeDuContenu(){ return { largeur:CFG.lecture?16:28, hauteur:2*HAUT_PAGES+ESPACE_PAGES*Math.max(0,numPages-1) }; }
+    // Le gabarit lecture a 8 px de marge, pas 22, et son ecart entre pages peut grandir (ecartEntrePages) : on compte
+    // ce qui est pose, pas une constante.
+    function partFixeDuContenu(){ return { largeur:CFG.lecture?16:28, hauteur:2*HAUT_PAGES+reserveSeule+ESPACE_PAGES*Math.max(0,numPages-1) }; }
     // ⚠️ ET LA TETE DE CE FIXE SE COMPORTE AUTREMENT : les 22 px de marge HAUTE arrivent avant la
     // premiere page et ne bougent jamais, alors que les espaces entre pages sont proportionnels au
     // nombre de pages au-dessus du point vise. Les confondre coutait 14,5 px de fuite, MESURES dans
     // Chromium sur un document de 40 pages : le point vise glissait d autant plus qu on lisait loin.
     function teteFixeDuContenu(){ return { largeur:CFG.lecture?8:14, hauteur:HAUT_PAGES }; }
+    // Une page seule est centree dans un conteneur haut comme le cadre : scrollHeight vaut alors le cadre, pas le contenu.
+    function hauteurDuContenu(){ return pageSeule()?hauteurPage()+partFixeDuContenu().hauteur:scrollEl.scrollHeight; }
 
     // EN HAUTEUR, ON VISE UNE PAGE, PAS UNE FRACTION DU DOCUMENT. ancrageApresZoom etale les ecarts entre pages sur
     // toute la longueur : exact au haut d une page, faux de 4 a 5 px au milieu apres trois crans, davantage au-dela. On
@@ -1065,7 +1068,7 @@ ${LEGAL_CSS}
         defilement:{x:scrollEl.scrollLeft,y:scrollEl.scrollTop},
         point:{x:cx-sr.left,y:cy-sr.top},
         cadre:{largeur:scrollEl.clientWidth,hauteur:scrollEl.clientHeight},
-        contenu:{largeur:scrollEl.scrollWidth,hauteur:scrollEl.scrollHeight},
+        contenu:{largeur:scrollEl.scrollWidth,hauteur:hauteurDuContenu()},
         fixe:partFixeDuContenu(), fixeDebut:teteFixeDuContenu(),
         zoomAvant:avant, zoomApres:apres });
       var suivi=suivrePointVise(scrollEl.scrollTop+cy-sr.top);
@@ -1300,6 +1303,11 @@ ${LEGAL_CSS}
     // restent exactement ce qu ils etaient : ils voient simplement moins d elements.
     //
     // Note de forme : ce script vit dans un litteral de gabarit — pas d accent grave ici.
+    // UNE PAGE SEULE (une image, un plan) SE CENTRE EN HAUTEUR : collee en haut, elle laissait tout le vide dessous.
+    function pageSeule(){ return !!CFG.lecture&&!onePage&&numPages===1; }
+    var reserveSeule=0;   // la pastille flottante, sous une page seule : le centre se prend au-dessus d elle
+    // Au zoom 1, quel que soit le zoom : l ecart ne bouge pas pendant qu on agrandit.
+    function ecartVoulu(){ return CFG.lecture?Player.viewer.ecartEntrePages({hauteurCadre:scrollEl.clientHeight,hauteurElement:Math.round(Math.round(largeurA(1,false))*aspectEffectif()),decalageHaut:HAUT_PAGES,reserve:reservePastille()}):Player.viewer.ECART_PAGES; }
     function espaceur(id){ var s=document.createElement('div'); s.id=id; s.className='pspace'; s.setAttribute('aria-hidden','true'); return s; }
     // Un espaceur present ajoute un ECART de flex avant/apres lui : sa hauteur est reduite d autant, et
     // un espaceur vide est retire du flux, sinon il decalerait tout de la valeur d un ecart.
@@ -1316,7 +1324,7 @@ ${LEGAL_CSS}
       return meles?Player.viewer.colonneDeHauteurs(h,numPages,defaut,ESPACE_PAGES):null;
     }
     // geoPages() est appele a chaque image de defilement : la colonne ne se refait que si une de ses entrees change.
-    function colonnePages(){ var w=Math.round(targetWidth()), cle=w+'|'+rot+'|'+versionTailles+'|'+numPages+'|'+firstAspect; if(cacheColonne.cle!==cle) cacheColonne={cle:cle,colonne:colonneA(w)}; return cacheColonne.colonne; }
+    function colonnePages(){ var w=Math.round(targetWidth()), cle=w+'|'+rot+'|'+versionTailles+'|'+numPages+'|'+firstAspect+'|'+ESPACE_PAGES; if(cacheColonne.cle!==cle) cacheColonne={cle:cle,colonne:colonneA(w)}; return cacheColonne.colonne; }
     function geoPages(){ return {hauteurElement:hauteurPage(),ecart:ESPACE_PAGES,decalageHaut:HAUT_PAGES,colonne:colonnePages()}; }
     // Une proportion apprise. Vrai si elle change quelque chose.
     function noterAspect(n,page){ try{ var vp=page.getViewport({scale:1}), a=vp.height/vp.width; if(!(a>0)||!isFinite(a)||aspects[n]===a) return false; aspects[n]=a; taillesNeuves++; return true; }catch(e){ return false; } }
@@ -1441,6 +1449,8 @@ ${LEGAL_CSS}
       if(ioCur) ioCur.disconnect();
       dansZone=Object.create(null);
       largeurConstruite=Math.round(targetWidth());
+      ESPACE_PAGES=ecartVoulu(); pagesEl.style.gap=ESPACE_PAGES===Player.viewer.ECART_PAGES?'':ESPACE_PAGES+'px';
+      reserveSeule=pageSeule()?reservePastille():0; document.body.classList.toggle('seule',pageSeule());
       // PRÉ-RENDU : marge de 500px → on rend les pages un peu avant qu'elles arrivent (fluide).
       io=new IntersectionObserver(function(es){es.forEach(function(e){var n=+e.target.dataset.p; if(e.isIntersecting){dansZone[n]=1; renderPage(n,e.target);} else delete dansZone[n];});},{root:scrollEl,rootMargin:Player.viewer.PRERENDER_MARGIN,threshold:0.01});
       // PAGE COURANTE : bande FINE au centre du viewport (marge négative) → cur = la page réellement centrée,
@@ -1451,7 +1461,7 @@ ${LEGAL_CSS}
       pagesFenetre={debut:0,fin:0};
       majAtteignables();
       reconcilierPages(true,cur||1);
-      var _band=capReserve(); var _pb=document.body.classList.contains('botplayer')?(document.body.classList.contains('vsplit')?Math.round(window.innerHeight*0.38)+50:(isLand()?0:240)):(botOverlap()+(_band?_band+12:(document.body.classList.contains('deskaudio')?16:0))); pagesEl.style.paddingBottom = onePage ? (_pb+'px') : ''; // centre la page dans l'espace VISIBLE (au-dessus de la sheet mobile / du bandeau desktop / sous le header en audio seul)
+      var _band=capReserve(); var _pb=document.body.classList.contains('botplayer')?(document.body.classList.contains('vsplit')?Math.round(window.innerHeight*0.38)+50:(isLand()?0:240)):(botOverlap()+(_band?_band+12:(document.body.classList.contains('deskaudio')?16:0))); pagesEl.style.paddingBottom = onePage ? (_pb+'px') : (reserveSeule ? (HAUT_PAGES+reserveSeule)+'px' : ''); // centre la page dans l'espace VISIBLE (au-dessus de la sheet mobile / du bandeau desktop / sous le header en audio seul)
       if(onePage) showPage(cur||1);
       // Les fleches de lecture se mettent d accord avec la page des la construction, pas seulement au premier
       // changement de page : sinon « precedente » restait active en page 1.
@@ -2071,9 +2081,10 @@ ${LEGAL_CSS}
     // replie, le clavier, la rotation d un autre panneau changent la HAUTEUR seule — et chacun reconstruisait
     // tout le document : huit pages repassees en gabarits gris d un coup, la lecture recalee de 240 px (banc
     // du 19/12). On ne reconstruit que si la largeur de page change ; la page entiere et le mode une page
-    // dependent de la hauteur, eux, et se re-ajustent toujours.
+    // dependent de la hauteur, eux, et se re-ajustent toujours. Hors telephone, on reconstruit aussi quand la
+    // nouvelle hauteur ferait paraitre un filet de la page suivante.
     var _rzT; window.addEventListener('resize',function(){ clearTimeout(_rzT); _rzT=setTimeout(function(){
-      if(pdfDoc&&!onePage&&ajust!=='page'&&Math.round(targetWidth())===largeurConstruite){ placerPastille(); return; }
+      if(pdfDoc&&!onePage&&ajust!=='page'&&Math.round(targetWidth())===largeurConstruite&&(window.innerWidth<=820||ecartVoulu()===ESPACE_PAGES)){ placerPastille(); return; }
       window.__refit(); },160); });
     // ÉCRAN PARTAGÉ mobile : le fond au-dessus/en-dessous du document prolonge les couleurs de la page
     // (échantillon des bords haut/bas du canvas) — du header jusqu'à la vidéo, dynamique à chaque page.

@@ -147,6 +147,35 @@ export function fitWidth(input: FitInput): number {
   return maxByHeight > 120 ? Math.min(width, maxByHeight) : width;
 }
 
+/** Écart ordinaire entre deux pages, en pixels (= `gap` de `#pages`). */
+export const ECART_PAGES = 16;
+
+/** En dessous, ce qui dépasse de la page suivante ne se lit pas comme une page : c'est un filet. */
+export const DEPASSEMENT_LISIBLE = 24;
+
+/**
+ * L'écart à poser entre les pages pour qu'aucun filet de la suivante ne dépasse en bas du cadre.
+ *
+ * Constaté chez un hôte le 24/12/2026 : un A4 couché réglé sur la largeur laissait 18 px sous lui, soit l'écart de
+ * 16 px puis 2 px de la page 2 — un liseret blanc sous une couverture crème. Selon la hauteur de la fenêtre, il
+ * faisait de 0 à 34 px.
+ *
+ * ⚠️ ON ÉCARTE LES PAGES, ON NE RÉDUIT PAS LA PAGE : plus petite, elle en découvrirait davantage de la suivante, et
+ * plus grande, elle sortirait du cadre. L'écart grandit juste assez pour pousser la suivante sous le bord.
+ *
+ * `hauteurElement` est la hauteur de la page AU ZOOM 1 : l'écart ne dépend donc pas du zoom, et l'ancrage du geste, qui
+ * compte les écarts comme fixes, reste exact. La page peut être posée à `decalageHaut` (à l'ouverture) ou à ras du
+ * cadre (après un saut de page) : l'écart rendu cache le filet dans les deux cas. `reserve` est la hauteur couverte par
+ * une pastille flottante : ce qui passe dessous ne se lit pas non plus.
+ */
+export function ecartEntrePages(i: { hauteurCadre: unknown; hauteurElement: unknown; decalageHaut: unknown; reserve?: unknown }): number {
+  const cadre = Number(i.hauteurCadre), page = Number(i.hauteurElement);
+  if (!(cadre > 0) || !(page > 0)) return ECART_PAGES;
+  const libre = Math.ceil(cadre - page);
+  const haut = Math.max(0, Number(i.decalageHaut) || 0), reserve = Math.max(0, Number(i.reserve) || 0);
+  return libre > ECART_PAGES && libre < haut + ECART_PAGES + DEPASSEMENT_LISIBLE + reserve ? libre : ECART_PAGES;
+}
+
 /**
  * L'ajustement d'ouverture, d'après `?fit=` et la première page (#593).
  *
