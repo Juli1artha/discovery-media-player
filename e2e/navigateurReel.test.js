@@ -714,12 +714,12 @@ describe.skipIf(!chrome && !process.env.CI)("la page démarre dans un vrai navig
   // ⚠️ LOIN DANS LE DOCUMENT, LE ZOOM CHANGEAIT DE PAGE (27/12/2026). Le banc ci-dessus vise la page 2 : ses pages
   // existent déjà après la reconstruction. Page 9 sur 11, le défilement était posé JUSTE (8360), sur un cadre où
   // seules les pages 1 à 4 existaient ; en les remplaçant à l'image suivante, la visionneuse le perdait (5258, page 6).
-  async function plaquette(slug = SLUG_PLAQUETTE) {
+  async function plaquette(slug = SLUG_PLAQUETTE, dessin = "canvas") {
     const ctx = await navigateur.newContext({ viewport: { width: 1217, height: 930 } });
     const p = await ctx.newPage();
-    await p.addInitScript(() => { window.PlayerBot = { init: (v) => { window.__viewerEssai = v; } }; });
+    await p.addInitScript(() => { if (!("ongesturestart" in window)) window.ongesturestart = null; window.PlayerBot = { init: (v) => { window.__viewerEssai = v; } }; });
     await p.goto(`http://127.0.0.1:${port}/doc/${slug}?gabarit=lecture&fit=auto`, { waitUntil: "load" });
-    await p.waitForFunction(() => !!document.querySelector("#pages .page canvas"), { timeout: 25_000 });
+    await p.waitForFunction((d) => !!document.querySelector("#pages .page " + d), dessin, { timeout: 25_000 });
     return { ctx, p };
   }
   const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -788,6 +788,110 @@ describe.skipIf(!chrome && !process.env.CI)("la page démarre dans un vrai navig
     expect(parseInt(await etiquette(p), 10)).toBeGreaterThan(150);
     const v = await pageSousLePoint(p, y);
     expect(Math.abs(v.part - depart.part) * v.h, "fuite du point visé, en px").toBeLessThanOrEqual(3);
+    await ctx.close();
+  });
+
+  // ── LE ZOOM SUIT LE GESTE (28/12/2026) ───────────────────────────────────────────────────────────
+  // Signalé sur Safari (Mac et iPhone) : zoomer hors du centre ramenait au centre, et l'image scintillait. Les essais
+  // ci-dessus ne mesuraient que la HAUTEUR, au centre de la largeur et une fois tout redessiné. Ici : un point près du
+  // bord, relevé à CHAQUE image, du premier mouvement jusqu'au nouveau dessin.
+  const relever = (p, n, x, y) => p.evaluate(({ n, x, y }) => {
+    const cadre = document.getElementById("scroll").getBoundingClientRect(), t = [];
+    window.__releve = t; window.__releveActif = true;
+    const image = () => {
+      if (!window.__releveActif) return;
+      const el = document.querySelector(`#pages .page[data-p="${n}"]`);
+      if (!el) t.push(null);
+      else {
+        const r = el.getBoundingClientRect();
+        // Un canvas neuf est transparent ; une page dessinée est opaque partout.
+        const dessinee = [...el.querySelectorAll("canvas")].some((c) => c.width > 0 && c.getContext("2d").getImageData(c.width >> 1, c.height >> 1, 1, 1).data[3] === 255);
+        t.push({ g: r.left - cadre.left, h: r.top - cadre.top, l: r.width, px: (cadre.left + x - r.left) / r.width, py: (cadre.top + y - r.top) / r.height, ht: r.height, dessinee });
+      }
+      requestAnimationFrame(image);
+    };
+    requestAnimationFrame(image);
+  }, { n, x, y });
+  const finDuReleve = (p) => p.evaluate(() => { window.__releveActif = false; return window.__releve; });
+  /** Un pincement étalé dans le temps, comme une main : `pas` images, jusqu'au facteur voulu. `vers` : où finissent les doigts. */
+  const geste = (p, sorte, { x, y, facteur, pas = 24, vers = null }) => p.evaluate(async ({ sorte, x, y, facteur, pas, vers }) => {
+    const el = document.getElementById("scroll"), r = el.getBoundingClientRect(), cx = r.left + x, cy = r.top + y;
+    const image = () => new Promise((f) => requestAnimationFrame(f));
+    const safari = (nom, scale) => { const e = new Event(nom, { bubbles: true, cancelable: true }); Object.assign(e, { scale, clientX: cx, clientY: cy }); el.dispatchEvent(e); };
+    const doigt = (nom, id, px, py) => el.dispatchEvent(new PointerEvent(nom, { bubbles: true, cancelable: true, pointerType: "touch", pointerId: id, clientX: px, clientY: py }));
+    if (sorte === "safari") safari("gesturestart", 1);
+    if (sorte === "doigts") { doigt("pointerdown", 1, cx - 40, cy); doigt("pointerdown", 2, cx + 40, cy); }
+    for (let i = 1; i <= pas; i++) {
+      const f = Math.pow(facteur, i / pas), mx = cx + (vers ? (vers.x - x) * i / pas : 0), my = cy + (vers ? (vers.y - y) * i / pas : 0);
+      if (sorte === "molette") el.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -180 * Math.log(facteur) / pas, clientX: cx, clientY: cy }));
+      if (sorte === "safari") safari("gesturechange", f);
+      if (sorte === "doigts") { doigt("pointermove", 1, mx - 40 * f, my); doigt("pointermove", 2, mx + 40 * f, my); }
+      await image();
+    }
+    if (sorte === "safari") safari("gestureend", facteur);
+    if (sorte === "doigts") { doigt("pointerup", 1, cx, cy); doigt("pointerup", 2, cx, cy); }
+  }, { sorte, x, y, facteur, pas, vers });
+  const ecartPx = (a, b) => Math.max(Math.abs(a.px - b.px) * b.l, Math.abs(a.py - b.py) * b.ht);
+
+  for (const sorte of ["molette", "safari", "doigts"]) for (const [nom, x] of [["à gauche", 150], ["à droite", 1050]]) {
+    it(`⚠️ zoomer ${nom} (${sorte}) garde le point sous le geste, sans cran, sans saut ni page vide`, async () => {
+      const { ctx, p } = await plaquette();
+      await p.evaluate(() => window.__allerPage(9)); await pause(500);
+      await geste(p, sorte, { x, y: 300, facteur: 1.5 }); await pause(700);
+      // La page déborde maintenant du cadre : plus rien ne peut obliger à la recentrer.
+      await relever(p, 9, x, 300); await pause(60);
+      await geste(p, sorte, { x, y: 300, facteur: 1.6 }); await pause(900);
+      const t = await finDuReleve(p), depart = t[0], fin = t[t.length - 1];
+      expect(t.every(Boolean), "la page visée a disparu").toBe(true);
+      expect(fin.l / depart.l, "le zoom n'a pas suivi le geste").toBeCloseTo(1.6, 1);
+      expect(Math.max(...t.map((i) => ecartPx(depart, i))), "écart maximal du point visé, en px").toBeLessThanOrEqual(3);
+      expect(new Set(t.map((i) => Math.round(i.l))).size, "l'aperçu avance par crans").toBeGreaterThan(15);
+      expect(t.filter((i) => !i.dessinee).length, "images où la page visée est vide").toBe(0);
+      await ctx.close();
+    });
+  }
+
+  it("⚠️ une page plus étroite que le cadre reste centrée PENDANT le geste : rien ne saute au relâchement", async () => {
+    const { ctx, p } = await plaquette();
+    await p.evaluate(() => window.__allerPage(9)); await pause(500);
+    await relever(p, 9, 250, 300); await pause(60);
+    await geste(p, "safari", { x: 250, y: 300, facteur: 1.45 }); await pause(900);
+    const t = await finDuReleve(p);
+    let saut = 0;
+    for (let i = 1; i < t.length; i++) saut = Math.max(saut, Math.abs(t[i].g - t[i - 1].g), Math.abs(t[i].h - t[i - 1].h));
+    expect(t[t.length - 1].l / t[0].l).toBeCloseTo(1.45, 1);
+    expect(saut, "plus grand saut d'une image à la suivante, en px").toBeLessThanOrEqual(25);
+    expect(t.filter((i) => !i.dessinee).length, "images où la page visée est vide").toBe(0);
+    await ctx.close();
+  });
+
+  it("⚠️ deux doigts qui se déplacent en pinçant emmènent la page avec eux", async () => {
+    const { ctx, p } = await plaquette();
+    await p.evaluate(() => window.__allerPage(9)); await pause(500);
+    await geste(p, "molette", { x: 600, y: 400, facteur: 2 }); await pause(700);
+    await relever(p, 9, 500, 300); await pause(60);
+    const depart = (await p.evaluate(() => window.__releve))[0]; await finDuReleve(p);
+    await relever(p, 9, 620, 360);
+    await geste(p, "doigts", { x: 500, y: 300, facteur: 1.3, vers: { x: 620, y: 360 } }); await pause(700);
+    const t = await finDuReleve(p);
+    expect(ecartPx(depart, t[t.length - 1]), "le point pris entre les doigts n'est plus sous eux, en px").toBeLessThanOrEqual(3);
+    await ctx.close();
+  });
+
+  it("⚠️ une image zoomée près d'un bord garde le point visé, et reste la même image (rien ne se recharge)", async () => {
+    const { ctx, p } = await plaquette(SLUG_IMG_LARGE, "img");
+    await geste(p, "molette", { x: 600, y: 400, facteur: 2 }); await pause(500);
+    const lire = () => p.evaluate(() => {
+      const i = document.querySelector("#pages .page img"), r = i.getBoundingClientRect(), c = document.getElementById("scroll").getBoundingClientRect();
+      const meme = !window.__img || window.__img === i; window.__img = i;
+      return { px: (c.left + 200 - r.left) / r.width, l: r.width, py: (c.top + 300 - r.top) / r.height, ht: r.height, meme };
+    });
+    const depart = await lire();
+    await geste(p, "safari", { x: 200, y: 300, facteur: 1.4 }); await pause(500);
+    const fin = await lire();
+    expect(fin.l / depart.l).toBeCloseTo(1.4, 1);
+    expect(ecartPx(depart, fin), "fuite du point visé, en px").toBeLessThanOrEqual(3);
+    expect(fin.meme, "l'image a été remplacée").toBe(true);
     await ctx.close();
   });
 
