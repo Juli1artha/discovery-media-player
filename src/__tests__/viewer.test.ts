@@ -8,7 +8,6 @@ import { LARGEUR_DE_LECTURE, plafondDeLecture,
   MIN_ZOOM,
   PRERENDER_MARGIN,
   ROTATIONS,
-  ancrageApresZoom,
   arrowState,
   fenetreVirtuelle,
   colonneDeHauteurs,
@@ -21,7 +20,10 @@ import { LARGEUR_DE_LECTURE, plafondDeLecture,
   aspectApresRotation,
   averageColor,
   clampPage,
+  borneZoom,
   clampZoom,
+  defilementVise,
+  reporterPoint,
   fitWidth,
   ecartEntrePages,
   isImageDocument,
@@ -222,137 +224,43 @@ describe("aspectApresRotation", () => {
   });
 });
 
-describe("ancrageApresZoom", () => {
-  const cas = (o: Partial<Parameters<typeof ancrageApresZoom>[0]>) =>
-    ancrageApresZoom({
-      defilement: { x: 0, y: 0 },
-      point: { x: 0, y: 0 },
-      cadre: { largeur: 500, hauteur: 500 },
-      contenu: { largeur: 1000, hauteur: 2000 },
-      zoomAvant: 1,
-      zoomApres: 2,
-      ...o,
-    } as Parameters<typeof ancrageApresZoom>[0]);
-
-  // Le cadre fait 500 ; le contenu 1000 déborde donc, aucune marge de centrage. Le point visé est à
-  // 250 du bord du cadre, le défilement à 100 : la matière visée est à 350 du haut du contenu. Au
-  // double, elle passe à 700 ; pour la laisser à 250 sous les yeux, il faut défiler de 450.
-  it("garde le point visé immobile quand le contenu déborde", () => {
-    const r = cas({ defilement: { x: 100, y: 300 }, point: { x: 250, y: 400 }, contenu: { largeur: 1000, hauteur: 2000 } });
-    expect(r.x).toBeCloseTo(450, 6);
-    expect(r.y).toBeCloseTo(1000, 6);
+describe("borneZoom", () => {
+  it("suit le geste au millième, là où clampZoom avance par dixièmes", () => {
+    expect(borneZoom(1.2345)).toBe(1.235);
+    expect(clampZoom(1.2345)).toBe(1.2);
   });
-
-  // ⚠️ LE CAS QUE LA FORMULE NAÏVE RATE. Un document plus étroit que le cadre est CENTRÉ et son
-  // défilement vaut zéro : la matière sous le curseur n'est pas « point + défilement », elle est
-  // décalée d'une demi-marge. Ignorer ce décalage ancre bien un document zoomé et fait sauter un
-  // document vu en entier — c'est-à-dire au moment exact où le lecteur commence à zoomer.
-  it("tient compte de la marge de centrage quand le contenu est plus étroit que le cadre", () => {
-    const r = cas({
-      cadre: { largeur: 500, hauteur: 500 },
-      contenu: { largeur: 300, hauteur: 300 },
-      defilement: { x: 0, y: 0 },
-      point: { x: 250, y: 250 },
-    });
-    expect(r.x).toBeCloseTo(50, 6);
-    expect(r.y).toBeCloseTo(50, 6);
+  it("tient les mêmes bornes, et n'invente rien d'une valeur absurde", () => {
+    expect(borneZoom(10)).toBe(MAX_ZOOM);
+    expect(borneZoom(0.1)).toBe(MIN_ZOOM);
+    expect(borneZoom(Number.NaN)).toBe(MIN_ZOOM);
   });
+});
 
-  it("ne rend jamais un défilement négatif", () => {
-    const r = cas({ zoomApres: 0.5, point: { x: 100, y: 100 }, defilement: { x: 0, y: 0 } });
-    expect(r.x).toBe(0);
-    expect(r.y).toBe(0);
+describe("reporterPoint", () => {
+  it("dans la page, le point grandit avec elle", () => {
+    expect(reporterPoint(200, 800, 1200)).toBe(300);
+    expect(reporterPoint(800, 800, 1200)).toBe(1200);
   });
-
-  it("ne dépasse pas le défilement maximal, même sur un point hors du cadre", () => {
-    const r = cas({ defilement: { x: 500, y: 1500 }, point: { x: 600, y: 600 }, contenu: { largeur: 1000, hauteur: 2000 } });
-    expect(r.x).toBeCloseTo(1500, 6);   // 2000 de contenu − 500 de cadre
-    expect(r.y).toBeCloseTo(3500, 6);   // 4000 de contenu − 500 de cadre
+  it("dans une marge, il garde sa distance au bord : les marges ne grandissent pas", () => {
+    expect(reporterPoint(-10, 800, 1200)).toBe(-10);
+    expect(reporterPoint(812, 800, 1200)).toBe(1212);
   });
-
-  // ⚠️ LES ESPACEMENTS NE GRANDISSENT PAS AVEC LE ZOOM. Cent pages séparées de 16 px font plus de
-  // 1500 px qui restent identiques au double. Croire tout le contenu proportionnel projette le
-  // lecteur trop bas, et d'autant plus qu'il est loin dans le document.
-  it("n'étire pas la part fixe du contenu", () => {
-    const commun = { defilement: { x: 0, y: 1000 }, point: { x: 0, y: 250 }, contenu: { largeur: 1000, hauteur: 2000 } };
-    const avecFixe = cas({ ...commun, fixe: { largeur: 0, hauteur: 500 } });
-    const sansFixe = cas(commun);
-    expect(avecFixe.y).toBeCloseTo(1937.5, 6);
-    expect(sansFixe.y).toBeCloseTo(2250, 6);
+  it("une page sans taille ne projette le point nulle part", () => {
+    expect(reporterPoint(50, 0, 1200)).toBe(50);
   });
+});
 
-  it("ne bouge rien plutôt que d'inventer une position quand le zoom de départ est absurde", () => {
-    expect(cas({ zoomAvant: 0, defilement: { x: 7, y: 9 } })).toEqual({ x: 7, y: 9 });
-    expect(cas({ zoomApres: -1, defilement: { x: 7, y: 9 } })).toEqual({ x: 7, y: 9 });
-    expect(cas({ zoomAvant: NaN, defilement: { x: 7, y: 9 } })).toEqual({ x: 7, y: 9 });
+describe("defilementVise", () => {
+  it("met la matière visée sous le point", () => {
+    expect(defilementVise({ matiere: 1900, point: 150, contenu: 3000, cadre: 1200 })).toBe(1750);
   });
-
-  // ⚠️ LA GÉOMÉTRIE RÉELLE, RELEVÉE DANS CHROMIUM — et c'est elle qui a démasqué le modèle faux.
-  // Document de 40 pages, cadre de 1200x900, page haute de 1514 px, 16 px d'écart, 22 px de marge en
-  // haut : le haut de la page 2 est à 1552 px du début du contenu. Vérité mesurée après un zoom à
-  // 1,7 : il faut défiler à 1960 px pour que ce haut de page ne bouge pas d'un pixel à l'écran.
-  //
-  // Le premier modèle étirait la coordonnée ENTIÈRE par le rapport des tailles totales et rendait
-  // 1974,5 — quatorze pixels et demi de fuite, exactement ce que le navigateur a montré. Les espaces
-  // ENTRE les pages sont proportionnels au nombre de pages au-dessus du point visé et se comportent
-  // donc comme le contenu ; la marge du HAUT arrive avant tout et ne bouge jamais.
-  it("retrouve la position mesurée dans un vrai navigateur, à moins d'un pixel", () => {
-    const reel = {
-      defilement: { x: 0, y: 900 },
-      point: { x: 0, y: 652 },
-      cadre: { largeur: 1200, hauteur: 846 },
-      contenu: { largeur: 1200, hauteur: 61228 },
-      fixe: { largeur: 28, hauteur: 668 },
-      fixeDebut: { largeur: 14, hauteur: 22 },
-      zoomAvant: 1,
-      zoomApres: 1.7,
-    };
-    expect(ancrageApresZoom(reel).y).toBeCloseTo(1960, 0);
+  it("s'arrête où le navigateur s'arrête, des deux côtés", () => {
+    expect(defilementVise({ matiere: 100, point: 150, contenu: 3000, cadre: 1200 })).toBe(0);
+    expect(defilementVise({ matiere: 2990, point: 150, contenu: 3000, cadre: 1200 })).toBe(1800);
   });
-
-  it("sans la tête fixe, il projette le lecteur 14 px trop bas — le défaut mesuré", () => {
-    const commun = {
-      defilement: { x: 0, y: 900 },
-      point: { x: 0, y: 652 },
-      cadre: { largeur: 1200, hauteur: 846 },
-      contenu: { largeur: 1200, hauteur: 61228 },
-      fixe: { largeur: 28, hauteur: 668 },
-      zoomAvant: 1,
-      zoomApres: 1.7,
-    };
-    const sansTete = ancrageApresZoom(commun).y;
-    const avecTete = ancrageApresZoom({ ...commun, fixeDebut: { largeur: 14, hauteur: 22 } }).y;
-    expect(sansTete - avecTete).toBeGreaterThan(13);
-    expect(sansTete - avecTete).toBeLessThan(16);
-  });
-
-  // ⚠️ LE CRITÈRE D'ACCEPTATION LUI-MÊME, ÉCRIT SANS LA FORMULE. On calcule où la matière visée
-  // s'affiche avant, puis où elle s'affiche après, avec une expression indépendante de la fonction —
-  // et on exige que ce soit le même endroit. C'est le banc qui survit à une réécriture complète.
-  it("le point visé s'affiche au même endroit avant et après, sur onze niveaux de zoom", () => {
-    const cadre = 500, contenu = 1600, defilement = 400, point = 180;
-    const ecran = (coord: number, defil: number, taille: number) =>
-      coord - defil + Math.max(0, (cadre - taille) / 2);
-    const vise = point + defilement - Math.max(0, (cadre - contenu) / 2);
-
-    for (let i = 0; i <= 10; i++) {
-      const zoomApres = 0.6 + i * 0.24;
-      const r = ancrageApresZoom({
-        defilement: { x: 0, y: defilement },
-        point: { x: 0, y: point },
-        cadre: { largeur: cadre, hauteur: cadre },
-        contenu: { largeur: contenu, hauteur: contenu },
-        zoomAvant: 1,
-        zoomApres,
-      });
-      const contenuApres = contenu * zoomApres;
-      const maxDefil = Math.max(0, contenuApres - cadre);
-      // Hors zone de butée seulement : contre une butée, le point NE PEUT PAS rester immobile, et
-      // exiger qu'il le reste demanderait à la fonction de mentir.
-      if (r.y > 0.001 && r.y < maxDefil - 0.001) {
-        expect(ecran(vise * zoomApres, r.y, contenuApres)).toBeCloseTo(point, 6);
-      }
-    }
+  it("un contenu qui tient dans le cadre ne défile pas : la page reste centrée", () => {
+    expect(defilementVise({ matiere: 900, point: 150, contenu: 1200, cadre: 1200 })).toBe(0);
+    expect(defilementVise({ matiere: 900, point: 150, contenu: 800, cadre: 1200 })).toBe(0);
   });
 });
 

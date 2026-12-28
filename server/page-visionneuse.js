@@ -183,6 +183,7 @@ function viewerHtml(share, nonce, logoUrl, pitch) {
   body.onepage #pages .pspace{display:none}
   .plafond{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);max-width:min(92vw,560px);background:#111d;color:#fff;border:1px solid #fff3;border-radius:8px;padding:8px 12px;font-size:13px;line-height:1.4;text-align:center;z-index:40;box-shadow:0 6px 22px #0006}
   .page canvas{display:block;border-radius:3px}
+  .page .garde{position:absolute;inset:0;width:100%!important;height:100%!important} /* l'ancien dessin, étiré, le temps du nouveau (zoom) */
   /* Couche texte pdf.js : invisible, superposée au canvas → sélection du texte possible (requiert --scale-factor). */
   /* ⚠️ LA COUCHE TEXTE DE PDF.JS 6 SE DIMENSIONNE PAR VARIABLES CSS, et cette feuille datait de pdf.js 3 : les span
      restaient a 14 px dans la police par defaut, sous une page dessinee a 33 px — la selection tombait a cote, et la
@@ -1011,84 +1012,93 @@ ${LEGAL_CSS}
 
     function majEtiquetteZoom(){ var l=document.getElementById('zlbl'); if(l)l.textContent=Math.round(zoom*100)+'%'; }
 
-    // L ancre est prise DANS LE CONTENEUR DES PAGES et une seule fois, au debut du geste : la mesurer a
-    // nouveau pendant l apercu la lirait a travers la transformation deja posee.
-    function ancreDuGeste(cx,cy){
-      var r=pagesEl.getBoundingClientRect();
-      return { x:cx-r.left, y:cy-r.top, largeur:r.width||1, cx:cx, cy:cy };
+    // LE POINT VISE SE RETIENT PAR SA PAGE : son numero, et la place du point dans elle. Une fraction du document
+    // entier derivait (les marges et les ecarts ne grandissent pas), et oubliait en largeur qu une page plus etroite
+    // que le cadre y est centree : zoomer pres d un bord ramenait vers le centre (28/12/2026).
+    function viserPoint(cx,cy){
+      var sr=scrollEl.getBoundingClientRect(), y=cy-sr.top+scrollEl.scrollTop, n=1;
+      if(onePage) n=cur||1;
+      else if(numPages>1){ var g=geoPages(); n=Player.viewer.fenetreVirtuelle({debutVisible:y,hauteurVisible:0,hauteurElement:g.hauteurElement,ecart:g.ecart,decalageHaut:g.decalageHaut,total:numPages,marge:0,colonne:g.colonne}).debut; }
+      var b=boitePage(n);
+      return { n:n, x:cx-sr.left+scrollEl.scrollLeft-b.gauche, y:y-b.haut, l:b.largeur, h:b.hauteur };
     }
-    // ⚠️ ORIGINE EN HAUT AU CENTRE, ET UNE TRANSLATION QUI IMMOBILISE LE POINT VISE. #pages est centre
-    // (align-items:center, margin:0 auto) : grandir autour de son centre ferait FUIR le point que le
-    // lecteur regarde. La translation qui le fige vaut (ancre - origine) x (1 - facteur).
-    function poserApercu(f,ancre){
-      var tx=(ancre.x-ancre.largeur/2)*(1-f), ty=ancre.y*(1-f);
-      pagesEl.style.transformOrigin='50% 0';
-      pagesEl.style.transform='translate('+tx+'px,'+ty+'px) scale('+f+')';
+    // La page n dans le contenu defilable, a la geometrie courante : calculee, jamais relue a travers l apercu.
+    function boitePage(n){
+      var w=Math.round(targetWidth()), h=hauteurDe(n), cw=scrollEl.clientWidth, ch=scrollEl.clientHeight;
+      // En mode une page rien ne defile : elle est centree dans ce que la marge basse lui laisse.
+      if(onePage) return { gauche:(cw-w)/2, haut:(ch-(parseFloat(pagesEl.style.paddingBottom)||0)-h)/2, largeur:w, hauteur:h, contenuL:cw, contenuH:ch };
+      var contenuL=Math.max(cw,w+2*(CFG.lecture?8:14)), haut=Player.viewer.positionDe(n,geoPages());
+      var contenuH=Player.viewer.positionDe(numPages,geoPages())+hauteurDe(numPages)+HAUT_PAGES+reserveSeule;
+      if(pageSeule()&&contenuH<ch){ haut+=(ch-contenuH)/2; contenuH=ch; }
+      return { gauche:(contenuL-w)/2, haut:haut, largeur:w, hauteur:h, contenuL:contenuL, contenuH:contenuH };
+    }
+    // Ou sera la page visee au zoom z, le point retenu se trouvant sous (cx,cy) ? L apercu et la reconstruction
+    // passent tous deux ici : ce que les doigts voient est ce que le relachement pose.
+    function placerPoint(v,z,cx,cy){
+      var sr=scrollEl.getBoundingClientRect(), avant=zoom, b;
+      zoom=z; try{ b=boitePage(v.n); } finally{ zoom=avant; }
+      return { b:b,
+        x:Player.viewer.defilementVise({matiere:b.gauche+Player.viewer.reporterPoint(v.x,v.l,b.largeur),point:cx-sr.left,contenu:b.contenuL,cadre:scrollEl.clientWidth}),
+        y:Player.viewer.defilementVise({matiere:b.haut+Player.viewer.reporterPoint(v.y,v.h,b.hauteur),point:cy-sr.top,contenu:b.contenuH,cadre:scrollEl.clientHeight}) };
+    }
+    // L apercu pose la page visee exactement la ou la reconstruction la mettra. Origine en haut a gauche : le
+    // deplacement se lit alors directement, page d arrivee moins page de depart agrandie.
+    function poserApercu(){
+      var g=geste, z=Player.viewer.borneZoom(g.depart*g.facteur), a=placerPoint(g.vise,z,g.cx,g.cy), b=boitePage(g.vise.n), f=a.b.largeur/b.largeur;
+      pagesEl.style.transformOrigin='0 0';
+      pagesEl.style.transform='translate('+(a.b.gauche-a.x+scrollEl.scrollLeft-f*b.gauche)+'px,'+(a.b.haut-a.y+scrollEl.scrollTop-f*b.haut)+'px) scale('+f+')';
       pagesEl.style.willChange='transform';
     }
     function retirerApercu(){ pagesEl.style.transform=''; pagesEl.style.transformOrigin=''; pagesEl.style.willChange=''; }
-    // L apercu s arrete aux memes bornes que la reconstruction, sinon le document continue de grandir
-    // sous les doigts puis SAUTE en arriere au relachement.
-    function facteurBorne(g){ return Player.viewer.clampZoom(g.depart*g.facteur)/g.depart; }
+    function commencerGeste(cx,cy){ retirerApercu(); geste={vise:viserPoint(cx,cy),cx:cx,cy:cy,depart:zoom,facteur:1}; }
+    function finirGeste(){ var g=geste; if(g) confirmerZoom(Player.viewer.borneZoom(g.depart*g.facteur),g.cx,g.cy,g.vise); }
 
-    // ⚠️ LA PART FIXE DU CONTENU N EST PAS UN DETAIL. #pages porte 22 px de marge en haut et en bas et
-    // 16 px entre chaque page : cent pages font plus de 1500 px qui ne grandissent PAS avec le zoom. Les
-    // compter comme proportionnels projette le lecteur trop bas, d autant plus qu il est loin dans le
-    // document.
-    // Le gabarit lecture a 8 px de marge, pas 22, et son ecart entre pages peut grandir (ecartEntrePages) : on compte
-    // ce qui est pose, pas une constante.
-    function partFixeDuContenu(){ return { largeur:CFG.lecture?16:28, hauteur:2*HAUT_PAGES+reserveSeule+ESPACE_PAGES*Math.max(0,numPages-1) }; }
-    // ⚠️ ET LA TETE DE CE FIXE SE COMPORTE AUTREMENT : les 22 px de marge HAUTE arrivent avant la
-    // premiere page et ne bougent jamais, alors que les espaces entre pages sont proportionnels au
-    // nombre de pages au-dessus du point vise. Les confondre coutait 14,5 px de fuite, MESURES dans
-    // Chromium sur un document de 40 pages : le point vise glissait d autant plus qu on lisait loin.
-    function teteFixeDuContenu(){ return { largeur:CFG.lecture?8:14, hauteur:HAUT_PAGES }; }
-    // Une page seule est centree dans un conteneur haut comme le cadre : scrollHeight vaut alors le cadre, pas le contenu.
-    function hauteurDuContenu(){ return pageSeule()?hauteurPage()+partFixeDuContenu().hauteur:scrollEl.scrollHeight; }
-
-    // EN HAUTEUR, ON VISE UNE PAGE, PAS UNE FRACTION DU DOCUMENT. ancrageApresZoom etale les ecarts entre pages sur
-    // toute la longueur : exact au haut d une page, faux de 4 a 5 px au milieu apres trois crans, davantage au-dela. On
-    // retient donc la page sous le point et la distance a son haut ; rend ou elle se trouve dans la geometrie courante.
-    // Page seule et mode une page n ont pas de pile (la page y est centree) : null, et ancrageApresZoom decide.
-    function suivrePointVise(y){
-      if(onePage||numPages<2) return null;
-      var g=geoPages(), n=Player.viewer.fenetreVirtuelle({debutVisible:y,hauteurVisible:0,hauteurElement:g.hauteurElement,ecart:g.ecart,decalageHaut:g.decalageHaut,total:numPages,marge:0,colonne:g.colonne}).debut;
-      var dedans=y-Player.viewer.positionDe(n,g), h=Math.max(1,hauteurDe(n));
-      return function(){ var h2=hauteurDe(n); return Player.viewer.positionDe(n,geoPages())+(dedans<0?dedans:dedans>h?h2+dedans-h:dedans*h2/h); };
+    // ⚠️ LES PAGES DEJA DESSINEES RESTENT A L ECRAN JUSQU AU NOUVEAU DESSIN. build() vide tout, et pdf.js met des
+    // dizaines de millisecondes a redessiner : chaque zoom passait par des pages blanches — le scintillement signale
+    // sur Safari. On prend donc le dessin de chaque page, on l etire a la nouvelle taille, et renderPage le retire
+    // quand le net est pret. Un par page au plus : un geste enchaine sur un dessin inacheve garde l ancien.
+    var gardes=null;
+    function garderDessins(){
+      gardes=Object.create(null);
+      [].slice.call(pagesEl.querySelectorAll('.page')).forEach(function(el){
+        var n=+el.dataset.p, d=el.querySelector('.garde')||(rendered[n]?el.querySelector(IS_IMG?'img':'canvas'):null);
+        if(d) gardes[n]=d;
+      });
     }
+    function poserGarde(el,n){ var d=gardes&&gardes[n]; if(!d) return; delete gardes[n]; d.className='garde'; d.setAttribute('aria-hidden','true'); d.removeAttribute('role'); el.appendChild(d); }
+    // Safari compte la memoire des canvas meme detaches : on la rend tout de suite, sans attendre le ramasse-miettes.
+    function jeterDessin(d){ if(!d) return; if(d.parentNode) d.parentNode.removeChild(d); if(d.tagName==='CANVAS'){ d.width=0; d.height=0; } }
 
     // Le point de passage unique : boutons, molette, trackpad et doigts finissent tous ici.
-    function confirmerZoom(z,cx,cy){ compter('zoom');
+    function confirmerZoom(apres,cx,cy,vise){ compter('zoom');
       clearTimeout(tGeste); tGeste=null; geste=null;
-      retirerApercu();
-      var avant=zoom, apres=Player.viewer.clampZoom(z);
-      if(apres===avant){ majEtiquetteZoom(); return; }
-      var sr=scrollEl.getBoundingClientRect();
-      var cible=Player.viewer.ancrageApresZoom({
-        defilement:{x:scrollEl.scrollLeft,y:scrollEl.scrollTop},
-        point:{x:cx-sr.left,y:cy-sr.top},
-        cadre:{largeur:scrollEl.clientWidth,hauteur:scrollEl.clientHeight},
-        contenu:{largeur:scrollEl.scrollWidth,hauteur:hauteurDuContenu()},
-        fixe:partFixeDuContenu(), fixeDebut:teteFixeDuContenu(),
-        zoomAvant:avant, zoomApres:apres });
-      var suivi=suivrePointVise(scrollEl.scrollTop+cy-sr.top);
-      zoom=apres; majEtiquetteZoom();
-      if(zoom>1) passerALOriginal();
+      if(apres===zoom){ retirerApercu(); majEtiquetteZoom(); return; }
       // ⚠️ if(pdfDoc) SEUL LAISSAIT LES IMAGES SANS ZOOM. Le commentaire de renderImage annonce que
       // « tout le chrome — loader, zoom, plein ecran… — fonctionne tel quel » : c etait faux pour le
       // zoom, pdfDoc restant nul sur une image. Le defaut passait inapercu tant que le zoom tenait a
       // deux boutons ; intercepter le pincement sans le corriger aurait AVALE le geste sur ces
       // documents, donc fait pire qu avant.
-      if(!pdfDoc && !IS_IMG) return;
+      var pret=!!(pdfDoc||IS_IMG), cible=pret?placerPoint(vise||viserPoint(cx,cy),apres,cx,cy):null;
+      zoom=apres; majEtiquetteZoom();
+      if(zoom>1) passerALOriginal();
+      if(!pret){ retirerApercu(); return; }
+      garderDessins();
       build();
-      scrollEl.scrollLeft=cible.x; scrollEl.scrollTop=suivi?suivi()-(cy-sr.top):cible.y;
+      // Au pixel : Safari TRONQUE un defilement fractionnaire, et chaque cran perdait un peu, toujours du meme cote.
+      scrollEl.scrollLeft=Math.round(cible.x); scrollEl.scrollTop=Math.round(cible.y);
+      // Tout de suite, pas a l image suivante : loin dans le document, les pages de cet endroit n existent pas encore.
+      reconcilierPages(false);
+      // Une image se repose dans la foulee : tournee, etiree par la feuille, elle se deformerait le temps d une image.
+      if(IS_IMG){ var pi=pagesEl.querySelector('.page'); if(pi) renderPage(1,pi); }
+      for(var k in gardes) jeterDessin(gardes[k]);
+      gardes=null;
     }
 
     // Les boutons visent le centre du cadre. Ils heritent donc de l ancrage, et la derive qu ils avaient
     // deja — les pages changent de largeur, le defilement reste en pixels — disparait.
     function setZoom(z){
       var sr=scrollEl.getBoundingClientRect();
-      confirmerZoom(z, sr.left+scrollEl.clientWidth/2, sr.top+scrollEl.clientHeight/2);
+      confirmerZoom(Player.viewer.clampZoom(z), sr.left+scrollEl.clientWidth/2, sr.top+scrollEl.clientHeight/2);
     }
 
     function brancherZoomAuGeste(){
@@ -1098,23 +1108,24 @@ ${LEGAL_CSS}
       scrollEl.addEventListener('wheel',function(e){
         if(!e.ctrlKey)return;
         e.preventDefault();
-        if(!geste) geste={ancre:ancreDuGeste(e.clientX,e.clientY),depart:zoom,facteur:1};
+        if(!geste) commencerGeste(e.clientX,e.clientY);
         // Exponentielle plutot que lineaire : le geste devient symetrique — pincer puis ecarter d autant
         // revient exactement au zoom de depart, ce qu une addition ne donne pas.
         geste.facteur*=Math.exp(-e.deltaY/180);
-        geste.ancre.cx=e.clientX; geste.ancre.cy=e.clientY;
-        poserApercu(facteurBorne(geste),geste.ancre);
+        poserApercu();
         // La molette n a pas de fin declaree : le silence en tient lieu.
         clearTimeout(tGeste);
-        tGeste=setTimeout(function(){ if(geste) confirmerZoom(geste.depart*geste.facteur,geste.ancre.cx,geste.ancre.cy); },DELAI_CONFIRMATION);
+        tGeste=setTimeout(finirGeste,DELAI_CONFIRMATION);
       },{passive:false});
 
       // B. SAFARI. Ses evenements de geste ne sont pas standard mais sont les seuls disponibles la-bas ;
       // sans le preventDefault du gesturestart, Safari zoome la page avant nous.
+      // ⚠️ SUR IPHONE LES DEUX CHEMINS ARRIVENT ENSEMBLE, ces evenements et les pointeurs du C. Les doigts menent, eux
+      // seuls disent ou est leur milieu a chaque instant ; ici on ne fait plus que retenir le zoom de page.
       if('ongesturestart' in window){
-        scrollEl.addEventListener('gesturestart',function(e){ e.preventDefault(); geste={ancre:ancreDuGeste(e.clientX,e.clientY),depart:zoom,facteur:1}; },{passive:false});
-        scrollEl.addEventListener('gesturechange',function(e){ e.preventDefault(); if(!geste)return; geste.facteur=e.scale||1; poserApercu(facteurBorne(geste),geste.ancre); },{passive:false});
-        scrollEl.addEventListener('gestureend',function(e){ e.preventDefault(); if(!geste)return; confirmerZoom(geste.depart*geste.facteur,geste.ancre.cx,geste.ancre.cy); },{passive:false});
+        scrollEl.addEventListener('gesturestart',function(e){ e.preventDefault(); if(nDoigts) return; clearTimeout(tGeste); commencerGeste(e.clientX,e.clientY); },{passive:false});
+        scrollEl.addEventListener('gesturechange',function(e){ e.preventDefault(); if(nDoigts||!geste) return; geste.facteur=e.scale||1; poserApercu(); },{passive:false});
+        scrollEl.addEventListener('gestureend',function(e){ e.preventDefault(); if(nDoigts) return; finirGeste(); },{passive:false});
       }
 
       // C. TACTILE A DEUX DOIGTS. On ne prend la main qu a DEUX pointeurs : un seul doigt reste le
@@ -1131,7 +1142,7 @@ ${LEGAL_CSS}
         if(e.pointerType!=='touch')return;
         if(!doigts[e.pointerId]) nDoigts++;
         doigts[e.pointerId]={x:e.clientX,y:e.clientY};
-        if(nDoigts===2){ var m=ecartEtMilieu(); if(m&&m.d>0){ ecart0=m.d; geste={ancre:ancreDuGeste(m.cx,m.cy),depart:zoom,facteur:1}; } }
+        if(nDoigts===2){ var m=ecartEtMilieu(); if(m&&m.d>0){ ecart0=m.d; clearTimeout(tGeste); commencerGeste(m.cx,m.cy); } }
       },{passive:true});
       scrollEl.addEventListener('pointermove',function(e){
         if(e.pointerType!=='touch'||!doigts[e.pointerId])return;
@@ -1139,16 +1150,19 @@ ${LEGAL_CSS}
         if(nDoigts!==2||!geste||!ecart0)return;
         var m=ecartEtMilieu(); if(!m)return;
         e.preventDefault();
-        geste.facteur=m.d/ecart0; geste.ancre.cx=m.cx; geste.ancre.cy=m.cy;
-        poserApercu(facteurBorne(geste),geste.ancre);
+        geste.facteur=m.d/ecart0; geste.cx=m.cx; geste.cy=m.cy;
+        poserApercu();
       },{passive:false});
+      // ⚠️ touch-action LAISSE LE DEFILEMENT AU NAVIGATEUR, A DEUX DOIGTS AUSSI : il faisait glisser le document sous
+      // l apercu, ou reprenait le geste en route (pointercancel). Annuler l evenement tactile le lui retire.
+      ['touchstart','touchmove'].forEach(function(nom){ scrollEl.addEventListener(nom,function(e){ if(e.touches&&e.touches.length>1&&e.cancelable) e.preventDefault(); },{passive:false}); });
       // ⚠️ ON CONFIRME DES QU IL NE RESTE QU UN DOIGT, pas quand ils sont tous partis : un lecteur qui
       // leve un doigt et garde l autre pose continue a lire, et l apercu resterait fige sur une
       // transformation que rien ne viendrait plus confirmer.
       function doigtLeve(e){
         if(e.pointerType!=='touch'||!doigts[e.pointerId])return;
         delete doigts[e.pointerId]; nDoigts=Math.max(0,nDoigts-1);
-        if(nDoigts<2&&geste){ var g=geste; ecart0=0; confirmerZoom(g.depart*g.facteur,g.ancre.cx,g.ancre.cy); }
+        if(nDoigts<2&&geste&&ecart0){ ecart0=0; finirGeste(); }
       }
       scrollEl.addEventListener('pointerup',doigtLeve,{passive:true});
       scrollEl.addEventListener('pointercancel',doigtLeve,{passive:true});
@@ -1405,7 +1419,7 @@ ${LEGAL_CSS}
         pagesEl.style.setProperty('--attente','rgb('+moy(0)+','+moy(1)+','+moy(2)+')');
       }catch(e){ /* canvas illisible : la teinte neutre de la feuille reste */ }
     }
-    function creerPage(i,w,h){ var d=document.createElement('div'); mettreEnAttente(d,i); d.dataset.p=i; d.style.width=w+'px'; d.style.height=h+'px'; if(io)io.observe(d); if(ioCur)ioCur.observe(d); return d; }
+    function creerPage(i,w,h){ var d=document.createElement('div'); mettreEnAttente(d,i); d.dataset.p=i; d.style.width=w+'px'; d.style.height=h+'px'; poserGarde(d,i); if(io)io.observe(d); if(ioCur)ioCur.observe(d); return d; }
     function retirerPage(el){ var n=+el.dataset.p; libererPage(n); delete dansZone[n]; try{ if(io)io.unobserve(el); if(ioCur)ioCur.unobserve(el); }catch(e){} if(el.parentNode) el.parentNode.removeChild(el); }
     function reconcilierPages(force,autour){
       if(!pagesEl||!pagesAvant||!pagesApres||!numPages)return;
@@ -2108,7 +2122,7 @@ ${LEGAL_CSS}
       var el=pagesEl.querySelector('.page[data-p="'+n+'"]'); if(!el)return;
       if(taches[n]){ try{ taches[n].cancel(); }catch(e){} delete taches[n]; }
       var w=Math.round(targetWidth());
-      el.innerHTML=''; mettreEnAttente(el,n);
+      jeterDessin(el.querySelector('.garde')); el.innerHTML=''; mettreEnAttente(el,n);
       el.style.width=w+'px'; el.style.height=hauteurA(w,n)+'px';
       delete rendered[n]; delete enCours[n];
       // Filet : observer a nouveau fait redire a l observateur ou en est la page. Si elle est dans sa zone,
@@ -2153,8 +2167,11 @@ ${LEGAL_CSS}
       var gen=renderGen, monGenPage=genPage[n]||0;
       if(IS_IMG){
         var w=Math.round(targetWidth());
-        var im=document.createElement('img');
-        im.src=imgSrc; im.alt=''; im.style.display='block';
+        // Au zoom, la meme image, simplement plus grande : la recharger la ferait clignoter.
+        var im=el.querySelector('img.garde')||document.createElement('img');
+        im.className=''; im.removeAttribute('aria-hidden'); im.removeAttribute('style');
+        if(im.getAttribute('src')!==imgSrc) im.src=imgSrc;
+        im.alt=''; im.style.display='block';
         quitterAttente(el); el.textContent=''; el.style.width=w+'px';
         // ⚠️ UN DOCUMENT IMAGE N A PAS DE VIEWPORT : sa rotation ne peut etre qu une transformation CSS.
         // Et un element transforme occupe TOUJOURS sa boite d origine — sans echanger les dimensions du
@@ -2209,13 +2226,14 @@ ${LEGAL_CSS}
       c.setAttribute('role','img'); c.setAttribute('aria-label','Page '+n);
       c.width=Math.floor(v.width*dpr); c.height=Math.floor(v.height*dpr);   // backing store HD → net comme du natif
       c.style.width=v.width+'px'; c.style.height=v.height+'px';
-      el.style.height=''; quitterAttente(el); el.textContent=''; el.style.width=v.width+'px'; el.appendChild(c); // classList.remove (PAS className=) : ne pas écraser .cur — en mode une-page la page disparaissait une fois rendue (refit après réduction/réouverture du chat)
+      var garde=el.querySelector('.garde'); el.style.height=''; quitterAttente(el); el.textContent=''; el.style.width=v.width+'px'; el.appendChild(c); if(garde) el.appendChild(garde); // classList.remove (PAS className=) : ne pas écraser .cur — en mode une-page la page disparaissait une fois rendue (refit après réduction/réouverture du chat)
       var tache=page.render({canvasContext:c.getContext('2d'),viewport:v,transform:dpr!==1?[dpr,0,0,dpr,0,0]:null});
       taches[n]=tache;
       tache.promise.then(function(){
         if(taches[n]===tache) delete taches[n];
         if(gen!==renderGen || monGenPage!==(genPage[n]||0)){ delete enCours[n]; return; }
         delete enCours[n]; rendered[n]=1;                  // AVEREE, pas seulement demandee
+        jeterDessin(garde);
         releverTeinte(n,c);
         hideLoader(); if(n===cur)setTimeout(vsplitTint,60);
       },function(){

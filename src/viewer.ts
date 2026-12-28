@@ -36,6 +36,15 @@ export function clampZoom(zoom: number): number {
   return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, rounded));
 }
 
+/**
+ * Zoom borné mais PAS arrondi au dixième : celui d'un geste. Au dixième, l'aperçu avance par crans de 10 % sous des
+ * doigts qui glissent, et la page se cale de 5 % au relâchement. Le millième ne se voit pas (moins d'un pixel).
+ */
+export function borneZoom(zoom: number): number {
+  const fin = Math.round((Number(zoom) || 0) * 1000) / 1000;
+  return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, fin));
+}
+
 /** Numéro de page ramené dans les bornes du document. Tolère `undefined`, `0`, une chaîne. */
 export function clampPage(page: unknown, pageCount: number): number {
   const total = pageCount || 1;
@@ -258,115 +267,27 @@ export function aspectApresRotation(aspect: unknown, rotation: unknown): number 
   return r === 90 || r === 270 ? 1 / a : a;
 }
 
-export interface AncrageInput {
-  /** Position de défilement AVANT le changement de zoom, en pixels. */
-  defilement: { x: number; y: number };
-  /** Point à garder immobile, en coordonnées du CADRE (curseur ou milieu des deux doigts). */
-  point: { x: number; y: number };
-  /** Taille visible du cadre de défilement. */
-  cadre: { largeur: number; hauteur: number };
-  /** Taille TOTALE du contenu avant le changement, marges comprises. */
-  contenu: { largeur: number; hauteur: number };
-  /**
-   * Part du contenu qui NE GRANDIT PAS avec le zoom : marges du conteneur, espaces entre les pages.
-   * ⚠️ Sans elle, le contenu est cru proportionnel au zoom alors qu'un document de cent pages porte
-   * plus de mille cinq cents pixels d'espacements fixes — l'ancrage dérive d'autant vers le bas.
-   */
-  fixe?: { largeur: number; hauteur: number };
-  /**
-   * Part du fixe située AVANT le contenu qui grandit : la marge haute et gauche du conteneur.
-   * ⚠️ ELLE NE SE COMPORTE PAS COMME LE RESTE DU FIXE, et la confondre coûtait 14,5 px — mesuré
-   * dans Chromium sur un document de 40 pages. Les espaces ENTRE les pages sont proportionnels au
-   * nombre de pages au-dessus du point visé, donc se comportent comme le contenu ; la marge du HAUT,
-   * elle, arrive avant tout et ne bouge jamais. L'étirer avec le reste projetait le lecteur d'autant
-   * plus bas qu'il était loin dans le document.
-   */
-  fixeDebut?: { largeur: number; hauteur: number };
-  zoomAvant: number;
-  zoomApres: number;
+/**
+ * Où tombe un point quand l'élément qui le porte passe de `avant` à `apres` pixels ? `position` se compte depuis le
+ * bord de l'élément. Dedans, elle grandit avec lui ; dehors (marge, écart entre deux pages), elle garde sa distance au
+ * bord le plus proche, puisque les marges ne grandissent pas.
+ */
+export function reporterPoint(position: number, avant: number, apres: number): number {
+  const p = nombreFini(position);
+  if (!(avant > 0) || p < 0) return p;
+  return p > avant ? apres + p - avant : (p * apres) / avant;
 }
 
 /**
- * Sur un axe : où faut-il défiler pour que le point visé ne bouge pas ?
+ * Sur un axe : le défilement qui met sous `point` (compté dans le cadre) la matière située à `matiere` dans le contenu.
  *
- * ⚠️ LA MARGE DE CENTRAGE EST LA MOITIÉ DU PROBLÈME. Le conteneur des pages est centré
- * (`align-items:center`, `min-width:100%`) : tant que le document est plus étroit que le cadre, il
- * flotte au milieu et le défilement vaut zéro. Une formule qui ignore ce décalage ancre correctement
- * un document zoomé et fait sauter un document dézoomé — c'est-à-dire exactement au moment où le
- * lecteur regarde la page entière.
+ * ⚠️ BORNÉ COMME LE NAVIGATEUR LE FERA, et c'est ce qui évite le saut. Un contenu qui tient dans le cadre ne défile pas :
+ * la page reste centrée, quoi que vise le geste. L'aperçu et la mise en page finale passent tous deux par ici ; quand
+ * l'aperçu l'ignorait, la page suivait les doigts puis revenait d'un coup au centre au relâchement (Safari, 28/12/2026).
  */
-function ancrerUnAxe(
-  defilement: number,
-  point: number,
-  cadre: number,
-  contenu: number,
-  fixe: number,
-  debut: number,
-  k: number,
-): number {
-  const partFixe = Math.min(Math.max(0, fixe), Math.max(0, contenu));
-  const contenuApres = partFixe + Math.max(0, contenu - partFixe) * k;
-  // On étire la COORDONNÉE par le rapport des tailles totales, pas par le zoom : les espacements ne
-  // grandissent pas, donc le document grandit moins vite que le zoom, et un point situé au bas d'un
-  // long document se retrouverait sinon bien plus bas qu'il ne doit.
-  // Le rapport s'applique À PARTIR du début fixe : ce qui est avant lui ne bouge pas.
-  const tete = Math.min(Math.max(0, debut), Math.max(0, contenu));
-  const rapport = contenu - tete > 0 ? (contenuApres - tete) / (contenu - tete) : 1;
-  const margeAvant = Math.max(0, (cadre - contenu) / 2);
-  const coordonnee = point + defilement - margeAvant;
-  const cible = tete + Math.max(0, coordonnee - tete) * rapport - point;
-  // ⚠️ IL N'Y A PAS DE MARGE DE CENTRAGE « APRÈS », ET C'EST UNE DÉMONSTRATION, PAS UN OUBLI. La
-  // symétrie appelle un `margeApres` ici ; il serait MORT. Cette marge n'est non nulle que si le
-  // contenu reste plus étroit que le cadre — et dans ce cas la butée haute vaut zéro, donc la sortie
-  // vaut zéro quoi qu'on ajoute. Les deux conditions s'excluent. Écrit d'abord avec, la mutation qui
-  // le retirait a SURVÉCU au banc : c'est ce qui a mis le code mort en évidence, puis un balayage de
-  // 195 840 combinaisons a confirmé zéro cas observable. Ne le rajoutez pas « pour la symétrie » :
-  // il donnerait à lire un traitement qui n'a jamais lieu.
-  return Math.min(Math.max(0, cible), Math.max(0, contenuApres - cadre));
-}
-
-/**
- * Position de défilement à poser APRÈS un changement de zoom pour que le point visé reste sous le
- * curseur ou entre les doigts.
- *
- * ⚠️ SANS ELLE, LE ZOOM ACTUEL DÉRIVE DÉJÀ — le pas de 0,2 des boutons le rend seulement supportable.
- * Au pincement, la dérive devient le défaut principal : l'œil suit le point qu'il vise, et le voir
- * fuir donne l'impression que la visionneuse résiste.
- */
-export function ancrageApresZoom(input: AncrageInput): { x: number; y: number } {
-  const avant = nombreFini(input.zoomAvant, 0);
-  const apres = nombreFini(input.zoomApres, 0);
-  const defilement = {
-    x: nombreFini(input.defilement && input.defilement.x),
-    y: nombreFini(input.defilement && input.defilement.y),
-  };
-  // Un zoom de départ nul ou absurde ne donne aucun rapport exploitable : on ne bouge rien plutôt
-  // que de projeter le lecteur à une position inventée.
-  if (avant <= 0 || apres <= 0) return defilement;
-
-  const k = apres / avant;
-  const fixe = input.fixe || { largeur: 0, hauteur: 0 };
-  const debut = input.fixeDebut || { largeur: 0, hauteur: 0 };
-  return {
-    x: ancrerUnAxe(
-      defilement.x,
-      nombreFini(input.point && input.point.x),
-      nombreFini(input.cadre && input.cadre.largeur),
-      nombreFini(input.contenu && input.contenu.largeur),
-      nombreFini(fixe.largeur),
-      nombreFini(debut.largeur),
-      k,
-    ),
-    y: ancrerUnAxe(
-      defilement.y,
-      nombreFini(input.point && input.point.y),
-      nombreFini(input.cadre && input.cadre.hauteur),
-      nombreFini(input.contenu && input.contenu.hauteur),
-      nombreFini(fixe.hauteur),
-      nombreFini(debut.hauteur),
-      k,
-    ),
-  };
+export function defilementVise(i: { matiere: number; point: number; contenu: number; cadre: number }): number {
+  const max = Math.max(0, nombreFini(i.contenu) - nombreFini(i.cadre));
+  return Math.min(max, Math.max(0, nombreFini(i.matiere) - nombreFini(i.point)));
 }
 
 // ─── Fenêtre virtuelle : ce qui existe dans le DOM, et ce qui n'est qu'une hauteur ───────────────
