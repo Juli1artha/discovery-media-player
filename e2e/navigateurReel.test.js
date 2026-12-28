@@ -66,6 +66,7 @@ const SLUG_TRACE = "essai-trace";
 const SLUG_PDF = "essai-pdf-reel";
 const SLUG_PDF_LONG = "essai-pdf-long";
 const SLUG_COUCHE = "essai-couche";
+const SLUG_PLAQUETTE = "essai-plaquette";
 const SLUG_IMG_LARGE = "essai-img-large";
 const SLUG_DIRECT = "essai-direct";
 const SLUG_URL_MUETTE = "url-muette";
@@ -84,7 +85,7 @@ const octets = {};
 // ⚠️ `rotate` FABRIQUE LE CAS QUI PIÈGE LA ROTATION : un document numérisé en paysage porte
 // `/Rotate 90` dans le fichier. C'est le seul document capable de montrer qu'on COMPOSE la
 // rotation du lecteur avec celle du fichier, au lieu de l'écraser.
-function fabriquerPdf(nPages = 1, rotate = null) {
+function fabriquerPdf(nPages = 1, rotate = null, format = [612, 792]) {
   // Objets : 1 catalogue, 2 arbre de pages, 3 police, puis DEUX objets par page (page + flux).
   const objets = [];
   const idsPages = [];
@@ -94,7 +95,7 @@ function fabriquerPdf(nPages = 1, rotate = null) {
   objets.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
   const flux = [];
   for (let i = 0; i < nPages; i++) {
-    objets.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]${rotate === null ? "" : ` /Rotate ${rotate}`} /Contents ${5 + i * 2} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`);
+    objets.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${format.join(" ")}]${rotate === null ? "" : ` /Rotate ${rotate}`} /Contents ${5 + i * 2} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`);
     const contenu = `BT /F1 24 Tf 72 720 Td (Page ${i + 1}) Tj ET`;
     flux.push(contenu);
     objets.push(null);                       // marque : le flux, écrit à part
@@ -176,6 +177,8 @@ describe.skipIf(!chrome && !process.env.CI)("la page démarre dans un vrai navig
     fs.writeFileSync(path.join(racine, "essai-long.pdf"), fabriquerPdf(40));
     // Le document DÉJÀ couché : MediaBox portrait + /Rotate 90, comme un scan de plan.
     fs.writeFileSync(path.join(racine, "essai-couche.pdf"), fabriquerPdf(6, 90));
+    // Onze pages A4 couché : la plaquette sur laquelle le zoom perdait la page lue.
+    fs.writeFileSync(path.join(racine, "essai-plaquette.pdf"), fabriquerPdf(11, null, [842, 595]));
     fs.writeFileSync(path.join(racine, "large.png"), Buffer.from(PNG_40x20, "base64"));
     const graine = {
       commercial_doc_shares: [{
@@ -183,6 +186,11 @@ describe.skipIf(!chrome && !process.env.CI)("la page démarre dans un vrai navig
         file_url: pathToFileURL(path.join(racine, "essai-couche.pdf")).href, file_name: "essai-couche.pdf",
         doc_title: "Déjà couché", allow_download: false, created_by: "moi@exemple.fr",
         recipient_email: "client@exemple.fr",
+        }, {
+          id: 11, slug: SLUG_PLAQUETTE, doc_id: "doc-plaquette", revoked: false, require_auth: false,
+          file_url: pathToFileURL(path.join(racine, "essai-plaquette.pdf")).href, file_name: "essai-plaquette.pdf",
+          doc_title: "Plaquette", allow_download: false, created_by: "moi@exemple.fr",
+          recipient_email: "client@exemple.fr",
         }, {
           id: 10, slug: SLUG_IMG_LARGE, doc_id: "doc-img-large", revoked: false, require_auth: false,
           file_url: pathToFileURL(path.join(racine, "large.png")).href, file_name: "large.png",
@@ -701,6 +709,100 @@ describe.skipIf(!chrome && !process.env.CI)("la page démarre dans un vrai navig
       + "pour que ce défaut-là ne revienne pas sans le dire.")
       .toBeLessThanOrEqual(3);
     await p.close(); await ctx.close();
+  });
+
+  // ⚠️ LOIN DANS LE DOCUMENT, LE ZOOM CHANGEAIT DE PAGE (27/12/2026). Le banc ci-dessus vise la page 2 : ses pages
+  // existent déjà après la reconstruction. Page 9 sur 11, le défilement était posé JUSTE (8360), sur un cadre où
+  // seules les pages 1 à 4 existaient ; en les remplaçant à l'image suivante, la visionneuse le perdait (5258, page 6).
+  async function plaquette(slug = SLUG_PLAQUETTE) {
+    const ctx = await navigateur.newContext({ viewport: { width: 1217, height: 930 } });
+    const p = await ctx.newPage();
+    await p.addInitScript(() => { window.PlayerBot = { init: (v) => { window.__viewerEssai = v; } }; });
+    await p.goto(`http://127.0.0.1:${port}/doc/${slug}?gabarit=lecture&fit=auto`, { waitUntil: "load" });
+    await p.waitForFunction(() => !!document.querySelector("#pages .page canvas"), { timeout: 25_000 });
+    return { ctx, p };
+  }
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  /** La page sous le point (en px du cadre), et où ce point tombe dans sa hauteur (0 à 1). */
+  const pageSousLePoint = (p, y) => p.evaluate((dy) => {
+    const cible = document.getElementById("scroll").getBoundingClientRect().top + dy;
+    for (const el of document.querySelectorAll("#pages .page")) {
+      const r = el.getBoundingClientRect();
+      if (cible >= r.top && cible <= r.bottom) return { page: +el.dataset.p, part: (cible - r.top) / r.height, h: r.height };
+    }
+    return null;
+  }, y);
+  const etiquette = (p) => p.evaluate(() => document.getElementById("zlbl").textContent);
+
+  for (const n of [1, 9, 11]) {
+    for (const geste of ["clavier", "molette"]) {
+      it(`⚠️ zoomer à la page ${n} sur 11 (${geste}) garde le point visé, et le retour à 100 % ramène à la page`, async () => {
+        const { ctx, p } = await plaquette();
+        await p.evaluate((k) => window.__allerPage(k), n);
+        await pause(300);
+        // Les touches visent le centre du cadre ; la molette, un point choisi ailleurs.
+        const y = geste === "clavier" ? await p.evaluate(() => document.getElementById("scroll").clientHeight / 2) : 300;
+        const depart = await pageSousLePoint(p, y);
+        expect(depart && depart.page, "le point visé n'est pas sur la page demandée").toBe(n);
+        const zoomer = async (sens) => {
+          if (geste === "clavier") await p.keyboard.press(sens > 0 ? "+" : "-");
+          else await pincer(p, { x: 600, y, dy: -40 * sens, n: 1 });
+          await pause(500);
+        };
+        const verifier = async (quand) => {
+          const v = await pageSousLePoint(p, y);
+          expect(v, `${quand} : plus aucune page sous le point visé`).not.toBeNull();
+          expect(v.page, `${quand} : la lecture a changé de page`).toBe(n);
+          expect(Math.abs(v.part - depart.part) * v.h, `${quand} : fuite du point visé, en px`).toBeLessThanOrEqual(3);
+        };
+        await zoomer(1);
+        expect(parseInt(await etiquette(p), 10), "le zoom n'a pas bougé").toBeGreaterThan(100);
+        await verifier("premier cran");
+        await zoomer(1); await zoomer(1);
+        await verifier("trois crans");
+        for (let i = 0; i < 3; i++) await zoomer(-1);
+        expect(await etiquette(p)).toBe("100%");
+        await verifier("retour à 100 %");
+        expect(await p.evaluate(() => window.__viewerEssai.cur)).toBe(n);
+        await ctx.close();
+      });
+    }
+  }
+
+  // L'écart entre pages peut grandir pour cacher un filet de la suivante, et une page seule se centre (#677) : deux
+  // géométries que l'ancrage du zoom doit suivre. Le premier contrôle dit que la plaquette exerce bien la première.
+  it("la plaquette de ces essais a bien un écart agrandi entre ses pages", async () => {
+    const { ctx, p } = await plaquette();
+    expect(await p.evaluate(() => parseFloat(getComputedStyle(document.getElementById("pages")).rowGap))).toBeGreaterThan(16);
+    await ctx.close();
+  });
+  for (const geste of ["clavier", "molette"]) it(`une page seule, centrée, garde le point visé au zoom (${geste})`, async () => {
+    const { ctx, p } = await plaquette(SLUG_PDF);
+    expect(await p.evaluate(() => document.body.classList.contains("seule"))).toBe(true);
+    const y = geste === "clavier" ? await p.evaluate(() => document.getElementById("scroll").clientHeight / 2) : 380;
+    const depart = await pageSousLePoint(p, y);
+    for (let i = 0; i < 3; i++) {
+      if (geste === "clavier") await p.keyboard.press("+"); else await pincer(p, { x: 600, y, dy: -40, n: 1 });
+      await pause(500);
+    }
+    expect(parseInt(await etiquette(p), 10)).toBeGreaterThan(150);
+    const v = await pageSousLePoint(p, y);
+    expect(Math.abs(v.part - depart.part) * v.h, "fuite du point visé, en px").toBeLessThanOrEqual(3);
+    await ctx.close();
+  });
+
+  // Sans ancrage du navigateur aussi : Safari n'en a pas, et la hauteur provisoire y bornait le défilement de même.
+  for (const ancrage of ["auto", "none"]) it(`⚠️ un grand saut de défilement arrive où il est demandé (overflow-anchor: ${ancrage})`, async () => {
+    const { ctx, p } = await plaquette();
+    await p.evaluate((v) => { document.getElementById("scroll").style.overflowAnchor = v; }, ancrage);
+    const sauter = async (y) => {
+      await p.evaluate((v) => { document.getElementById("scroll").scrollTop = v; }, y);
+      await pause(300);
+      return p.evaluate(() => document.getElementById("scroll").scrollTop);
+    };
+    expect(Math.abs(await sauter(6920) - 6920), "de la page 1 à la page 9").toBeLessThanOrEqual(1);
+    expect(Math.abs(await sauter(900) - 900), "et retour à la page 2").toBeLessThanOrEqual(1);
+    await ctx.close();
   });
 
   // ── LOT 2 : LA ROTATION ────────────────────────────────────────────────────────────────────────

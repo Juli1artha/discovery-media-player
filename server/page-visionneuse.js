@@ -1046,6 +1046,17 @@ ${LEGAL_CSS}
     // Une page seule est centree dans un conteneur haut comme le cadre : scrollHeight vaut alors le cadre, pas le contenu.
     function hauteurDuContenu(){ return pageSeule()?hauteurPage()+partFixeDuContenu().hauteur:scrollEl.scrollHeight; }
 
+    // EN HAUTEUR, ON VISE UNE PAGE, PAS UNE FRACTION DU DOCUMENT. ancrageApresZoom etale les ecarts entre pages sur
+    // toute la longueur : exact au haut d une page, faux de 4 a 5 px au milieu apres trois crans, davantage au-dela. On
+    // retient donc la page sous le point et la distance a son haut ; rend ou elle se trouve dans la geometrie courante.
+    // Page seule et mode une page n ont pas de pile (la page y est centree) : null, et ancrageApresZoom decide.
+    function suivrePointVise(y){
+      if(onePage||numPages<2) return null;
+      var g=geoPages(), n=Player.viewer.fenetreVirtuelle({debutVisible:y,hauteurVisible:0,hauteurElement:g.hauteurElement,ecart:g.ecart,decalageHaut:g.decalageHaut,total:numPages,marge:0,colonne:g.colonne}).debut;
+      var dedans=y-Player.viewer.positionDe(n,g), h=Math.max(1,hauteurDe(n));
+      return function(){ var h2=hauteurDe(n); return Player.viewer.positionDe(n,geoPages())+(dedans<0?dedans:dedans>h?h2+dedans-h:dedans*h2/h); };
+    }
+
     // Le point de passage unique : boutons, molette, trackpad et doigts finissent tous ici.
     function confirmerZoom(z,cx,cy){ compter('zoom');
       clearTimeout(tGeste); tGeste=null; geste=null;
@@ -1060,6 +1071,7 @@ ${LEGAL_CSS}
         contenu:{largeur:scrollEl.scrollWidth,hauteur:hauteurDuContenu()},
         fixe:partFixeDuContenu(), fixeDebut:teteFixeDuContenu(),
         zoomAvant:avant, zoomApres:apres });
+      var suivi=suivrePointVise(scrollEl.scrollTop+cy-sr.top);
       zoom=apres; majEtiquetteZoom();
       if(zoom>1) passerALOriginal();
       // ⚠️ if(pdfDoc) SEUL LAISSAIT LES IMAGES SANS ZOOM. Le commentaire de renderImage annonce que
@@ -1069,7 +1081,7 @@ ${LEGAL_CSS}
       // documents, donc fait pire qu avant.
       if(!pdfDoc && !IS_IMG) return;
       build();
-      scrollEl.scrollLeft=cible.x; scrollEl.scrollTop=cible.y;
+      scrollEl.scrollLeft=cible.x; scrollEl.scrollTop=suivi?suivi()-(cy-sr.top):cible.y;
     }
 
     // Les boutons visent le centre du cadre. Ils heritent donc de l ancrage, et la derive qu ils avaient
@@ -1406,12 +1418,20 @@ ${LEGAL_CSS}
       else f=Player.viewer.fenetreVirtuelle({debutVisible:scrollEl.scrollTop||0,hauteurVisible:scrollEl.clientHeight||0,hauteurElement:g.hauteurElement,ecart:g.ecart,decalageHaut:g.decalageHaut,total:totalDefilable(),marge:MARGE_VIRTUELLE,colonne:g.colonne});
       if(!force&&f.debut===pagesFenetre.debut&&f.fin===pagesFenetre.fin)return;
       pagesFenetre=f;
+      // ⚠️ REMPLACER LES PAGES NE DOIT PAS DEPLACER LE LECTEUR (27/12/2026). Zoomer en page 9 sur 11 menait page 6 :
+      // le defilement etait pose juste, puis perdu ICI. Entre le retrait des anciennes pages et la nouvelle hauteur
+      // des espaceurs, le document est plus court ; libererPage relit la mise en page a chaque retrait, et le
+      // navigateur borne alors le defilement a cette hauteur provisoire. Chrome y ajoutait son ancrage, accroche a
+      // l espaceur, seul visible apres un grand saut ; Safari n en a pas, et perdait la page aussi. On remet la position lue.
+      var tenir=onePage?-1:(scrollEl.scrollTop||0);
       var w=Math.round(targetWidth()), presents={};
       var els=pagesEl.querySelectorAll('.page');
       for(var i=0;i<els.length;i++){ var n=+els[i].dataset.p; if(n<f.debut||n>f.fin) retirerPage(els[i]); else presents[n]=els[i]; }
       var suivant=pagesApres;
       for(var p=f.fin;p>=f.debut;p--){ var el=presents[p]; if(!el){ el=creerPage(p,w,hauteurA(w,p)); pagesEl.insertBefore(el,suivant); } else if(el.nextSibling!==suivant){ pagesEl.insertBefore(el,suivant); } suivant=el; }
       poserEspaceur(pagesAvant,f.avant,ESPACE_PAGES); poserEspaceur(pagesApres,f.apres,ESPACE_PAGES);
+      // Seulement si elle a bouge : ecrire scrollTop arreterait l elan d un defilement au doigt.
+      if(tenir>=0&&scrollEl.scrollTop!==tenir) scrollEl.scrollTop=tenir;
     }
     function planifierPages(){ if(rafPages)return; var raf=window.requestAnimationFrame||function(fn){return setTimeout(fn,16);}; rafPages=raf(function(){ rafPages=0; reconcilierPages(false); }); }
     function build(){
