@@ -12,6 +12,25 @@ the notes there are this file's section for that version.
 
 ## [Unreleased]
 
+## [0.1.194] — 2026-12-28
+
+### Fixed
+
+- **Zoomer loin dans un document ne fait plus sauter de pages.** Sur un PDF de 11 pages, un cran de zoom depuis la
+  page 9 arrivait page 6, et le retour à 100 % ne ramenait pas à la page 9. La position posée par le zoom était bonne,
+  puis perdue à l'image suivante : les pages retirées raccourcissaient un instant le document, et le navigateur
+  rabattait le défilement. `reconcilierPages` rend désormais la position qu'il avait lue. **Tout grand saut de
+  défilement était touché**, pas seulement le zoom. L'ancre verticale suit aussi la page sous le pointeur, plutôt
+  qu'une fraction du document entier. Éprouvé dans Chrome ; Safari n'a pas été essayé.
+  ([#678](https://github.com/Juli1artha/discovery-media-player/pull/678))
+- **Gabarit « lecture » : plus de liseret de la page suivante, et une page seule est centrée.** Une page en paysage
+  réglée sur la largeur pouvait laisser voir quelques pixels de la page 2 en bas du cadre, selon la hauteur de la
+  fenêtre : l'écart entre les pages grandit juste assez pour la sortir du champ. Une image ou un plan d'une page ne
+  colle plus en haut du cadre. Limites : à 820 px de large et moins, un liseret peut rester après un changement de
+  hauteur seul ; l'écart est calculé sur la première page, donc un document aux formats mêlés peut encore en montrer
+  un plus loin. Rien ne change sans `gabarit=lecture`, ni au contrat de l'hôte.
+  ([#677](https://github.com/Juli1artha/discovery-media-player/pull/677))
+
 ## [0.1.193] — 2026-12-21
 
 ### Fixed
@@ -8269,7 +8288,8 @@ its own.
 - `branding.forKey` dropped the `name` it promised — the fallback shown when a logo fails to
   load. It now reaches the page as the image's alternative text.
 
-[Unreleased]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.193...HEAD
+[Unreleased]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.194...HEAD
+[0.1.194]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.193...v0.1.194
 [0.1.193]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.192...v0.1.193
 [0.1.192]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.191...v0.1.192
 [0.1.191]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.190...v0.1.191
