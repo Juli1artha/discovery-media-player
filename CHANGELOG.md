@@ -12,6 +12,20 @@ the notes there are this file's section for that version.
 
 ## [Unreleased]
 
+## [0.1.195] — 2026-12-29
+
+### Fixed
+
+- **Le zoom suit les doigts, et ne scintille plus.** Pincer hors du centre ramenait vers le centre, sur Safari (Mac et
+  iPhone) : l'ancrage oubliait en largeur que la page est centrée dans le cadre, et l'aperçu du geste ne plaçait pas la
+  page comme la mise en page finale. Le point visé est désormais retenu par sa page, sur les deux axes, et l'aperçu et
+  le résultat passent par le même calcul : rien ne bouge au relâchement. Le geste est continu au lieu d'avancer par
+  crans de 10 % (boutons et touches gardent leur pas). Les pages dessinées restent à l'écran, étirées, jusqu'au nouveau
+  dessin : chaque zoom passait par des pages vides. Une page plus étroite que le cadre reste centrée. Éprouvé dans
+  Chrome, dans WebKit et par un pincement à deux doigts dans le simulateur iPhone ; ni un trackpad réel sous Safari, ni
+  un iPhone réel n'ont été essayés.
+  ([#685](https://github.com/Juli1artha/discovery-media-player/pull/685))
+
 ## [0.1.194] — 2026-12-28
 
 ### Fixed
@@ -8288,7 +8302,8 @@ its own.
 - `branding.forKey` dropped the `name` it promised — the fallback shown when a logo fails to
   load. It now reaches the page as the image's alternative text.
 
-[Unreleased]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.194...HEAD
+[Unreleased]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.195...HEAD
+[0.1.195]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.194...v0.1.195
 [0.1.194]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.193...v0.1.194
 [0.1.193]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.192...v0.1.193
 [0.1.192]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.191...v0.1.192
