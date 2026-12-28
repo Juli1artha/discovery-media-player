@@ -12,6 +12,14 @@ the notes there are this file's section for that version.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Sur iPhone, on peut de nouveau pincer plusieurs fois de suite.** Régression de la 0.1.195 : après un premier
+  pincement, plus aucun autre ne répondait. Lever un doigt redessine les pages, et l'autre se levait alors sur une page
+  retirée du document : la visionneuse ne l'apprenait jamais et le comptait comme encore posé. Les deux doigts sont
+  désormais capturés le temps du geste, et chaque nouveau geste repart de zéro. Éprouvé par des pincements enchaînés
+  dans Chrome, dans WebKit et dans le simulateur iPhone ; pas encore sur un iPhone réel.
+
 ## [0.1.195] — 2026-12-28
 
 ### Fixed

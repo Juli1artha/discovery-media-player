@@ -1140,9 +1140,14 @@ ${LEGAL_CSS}
       }
       scrollEl.addEventListener('pointerdown',function(e){
         if(e.pointerType!=='touch')return;
+        // ⚠️ UN DOIGT LEVE PEUT NE JAMAIS NOUS ETRE DIT. Relacher le premier redessine les pages, et le second se levait
+        // sur une page retiree du document : son pointerup ne remontait plus jusqu ici, il restait compte, et plus aucun
+        // pincement ne repondait (iPhone, 28/12/2026). D ou la capture des deux doigts ; et le premier doigt d un geste
+        // (isPrimary) dit qu aucun autre n est pose : on repart de zero, quoi qu on ait manque avant.
+        if(e.isPrimary){ doigts=Object.create(null); nDoigts=0; ecart0=0; }
         if(!doigts[e.pointerId]) nDoigts++;
         doigts[e.pointerId]={x:e.clientX,y:e.clientY};
-        if(nDoigts===2){ var m=ecartEtMilieu(); if(m&&m.d>0){ ecart0=m.d; clearTimeout(tGeste); commencerGeste(m.cx,m.cy); } }
+        if(nDoigts===2){ for(var id in doigts){ try{ scrollEl.setPointerCapture(+id); }catch(x){ /* doigt deja parti */ } } var m=ecartEtMilieu(); if(m&&m.d>0){ ecart0=m.d; clearTimeout(tGeste); commencerGeste(m.cx,m.cy); } }
       },{passive:true});
       scrollEl.addEventListener('pointermove',function(e){
         if(e.pointerType!=='touch'||!doigts[e.pointerId])return;
