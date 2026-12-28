@@ -12,6 +12,8 @@ the notes there are this file's section for that version.
 
 ## [Unreleased]
 
+## [0.1.196] — 2026-12-28
+
 ### Fixed
 
 - **Sur iPhone, on peut de nouveau pincer plusieurs fois de suite.** Régression de la 0.1.195 : après un premier
@@ -19,6 +21,7 @@ the notes there are this file's section for that version.
   retirée du document : la visionneuse ne l'apprenait jamais et le comptait comme encore posé. Les deux doigts sont
   désormais capturés le temps du geste, et chaque nouveau geste repart de zéro. Éprouvé par des pincements enchaînés
   dans Chrome, dans WebKit et dans le simulateur iPhone ; pas encore sur un iPhone réel.
+  ([#689](https://github.com/Juli1artha/discovery-media-player/pull/689))
 
 ## [0.1.195] — 2026-12-28
 
@@ -8310,7 +8313,8 @@ its own.
 - `branding.forKey` dropped the `name` it promised — the fallback shown when a logo fails to
   load. It now reaches the page as the image's alternative text.
 
-[Unreleased]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.195...HEAD
+[Unreleased]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.196...HEAD
+[0.1.196]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.195...v0.1.196
 [0.1.195]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.194...v0.1.195
 [0.1.194]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.193...v0.1.194
 [0.1.193]: https://github.com/Juli1artha/discovery-media-player/compare/v0.1.192...v0.1.193
