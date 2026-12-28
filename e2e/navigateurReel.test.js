@@ -818,18 +818,27 @@ describe.skipIf(!chrome && !process.env.CI)("la page démarre dans un vrai navig
     const el = document.getElementById("scroll"), r = el.getBoundingClientRect(), cx = r.left + x, cy = r.top + y;
     const image = () => new Promise((f) => requestAnimationFrame(f));
     const safari = (nom, scale) => { const e = new Event(nom, { bubbles: true, cancelable: true }); Object.assign(e, { scale, clientX: cx, clientY: cy }); el.dispatchEvent(e); };
-    const doigt = (nom, id, px, py) => el.dispatchEvent(new PointerEvent(nom, { bubbles: true, cancelable: true, pointerType: "touch", pointerId: id, clientX: px, clientY: py }));
+    // Un écran donne de NOUVEAUX numéros à chaque geste : les réutiliser cachait le doigt resté compté.
+    const un = window.__doigt = (window.__doigt || 0) + 2, deux = un + 1;
+    // Comme sur un vrai écran : un doigt vise la PAGE sous lui, et garde cette cible jusqu'au bout, même retirée du
+    // document entre-temps — sauf si la visionneuse a capturé le pointeur.
+    const cibles = {}, prises = window.__prises || (window.__prises = {});
+    if (!el.__espion) { el.__espion = true; el.setPointerCapture = (id) => { if (!window.__sansCapture) prises[id] = true; }; }
+    const doigt = (nom, id, px, py) => {
+      if (nom === "pointerdown") { cibles[id] = document.elementFromPoint(px, py); delete prises[id]; }
+      (prises[id] ? el : cibles[id]).dispatchEvent(new PointerEvent(nom, { bubbles: true, cancelable: true, pointerType: "touch", pointerId: id, isPrimary: id === un, clientX: px, clientY: py }));
+    };
     if (sorte === "safari") safari("gesturestart", 1);
-    if (sorte === "doigts") { doigt("pointerdown", 1, cx - 40, cy); doigt("pointerdown", 2, cx + 40, cy); }
+    if (sorte === "doigts") { doigt("pointerdown", un, cx - 40, cy); doigt("pointerdown", deux, cx + 40, cy); }
     for (let i = 1; i <= pas; i++) {
       const f = Math.pow(facteur, i / pas), mx = cx + (vers ? (vers.x - x) * i / pas : 0), my = cy + (vers ? (vers.y - y) * i / pas : 0);
       if (sorte === "molette") el.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -180 * Math.log(facteur) / pas, clientX: cx, clientY: cy }));
       if (sorte === "safari") safari("gesturechange", f);
-      if (sorte === "doigts") { doigt("pointermove", 1, mx - 40 * f, my); doigt("pointermove", 2, mx + 40 * f, my); }
+      if (sorte === "doigts") { doigt("pointermove", un, mx - 40 * f, my); doigt("pointermove", deux, mx + 40 * f, my); }
       await image();
     }
     if (sorte === "safari") safari("gestureend", facteur);
-    if (sorte === "doigts") { doigt("pointerup", 1, cx, cy); doigt("pointerup", 2, cx, cy); }
+    if (sorte === "doigts") { doigt("pointerup", un, cx, cy); doigt("pointerup", deux, cx, cy); }
   }, { sorte, x, y, facteur, pas, vers });
   const ecartPx = (a, b) => Math.max(Math.abs(a.px - b.px) * b.l, Math.abs(a.py - b.py) * b.ht);
 
@@ -862,6 +871,22 @@ describe.skipIf(!chrome && !process.env.CI)("la page démarre dans un vrai navig
     expect(t[t.length - 1].l / t[0].l).toBeCloseTo(1.45, 1);
     expect(saut, "plus grand saut d'une image à la suivante, en px").toBeLessThanOrEqual(25);
     expect(t.filter((i) => !i.dessinee).length, "images où la page visée est vide").toBe(0);
+    await ctx.close();
+  });
+
+  // Signalé sur iPhone le 28/12/2026, sur la correction du jour même : le premier pincement marchait, le suivant plus du
+  // tout. Lever un doigt redessine les pages ; l'autre se levait sur une page retirée, et restait compté comme posé.
+  for (const capture of [true, false]) it(`⚠️ pincer, repincer, encore et encore : chaque geste répond (${capture ? "pointeurs capturés" : "sans capture"})`, async () => {
+    const { ctx, p } = await plaquette();
+    await p.evaluate((c) => { window.__sansCapture = !c; window.__allerPage(9); }, capture); await pause(500);
+    const largeur = () => p.evaluate(() => document.querySelector('#pages .page[data-p="9"]').getBoundingClientRect().width);
+    let avant = await largeur();
+    for (const facteur of [2, 0.6, 1.5, 0.7]) {
+      await geste(p, "doigts", { x: 600, y: 400, facteur, pas: 10 }); await pause(500);
+      const l = await largeur();
+      expect(l / avant, `le pincement × ${facteur} n'a pas répondu`).toBeCloseTo(facteur, 1);
+      avant = l;
+    }
     await ctx.close();
   });
 
